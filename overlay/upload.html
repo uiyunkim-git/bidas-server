@@ -80,7 +80,65 @@
                     multi-gigabyte files badly. Use <code>mc mirror</code>, which resumes.
                 </div>
 
-                <h2 id="mc">1. <code>mc</code> — for anything substantial</h2>
+                <h2 id="web">1. In your browser</h2>
+                <p>Drop files in and they go straight to the repository. Nothing to install.
+                    Large files are split into 64&nbsp;MiB parts automatically, so multi-gigabyte
+                    FASTQ works here too &mdash; but a dropped connection starts that file over,
+                    which is why <a href="#mc"><code>mc mirror</code></a> is still the better tool
+                    for a whole cohort.</p>
+
+                <div class="alert alert-warning js-upload-insecure" style="display:none">
+                    <strong>This page needs HTTPS.</strong> Signing an upload uses the browser&rsquo;s
+                    WebCrypto, which only exists on a secure origin. Open this site over
+                    <code>https://</code> and the form below will work.
+                </div>
+
+                <div class="card mb-3">
+                    <div class="card-body">
+                        <div class="row g-2 mb-2">
+                            <div class="col-md-6">
+                                <label class="form-label mb-1"><small>Access key</small></label>
+                                <input type="text" class="form-control form-control-sm"
+                                       id="up-access" autocomplete="username" spellcheck="false">
+                            </div>
+                            <div class="col-md-6">
+                                <label class="form-label mb-1"><small>Secret key</small></label>
+                                <input type="password" class="form-control form-control-sm"
+                                       id="up-secret" autocomplete="current-password">
+                            </div>
+                        </div>
+                        <p class="mb-2"><small class="text-muted">The same pair the console takes.
+                            Kept in this tab only &mdash; never stored, never sent anywhere but this
+                            site.</small></p>
+
+                        <div class="row g-2 mb-2">
+                            <div class="col-md-5">
+                                <label class="form-label mb-1"><small>Bucket</small></label>
+                                <select class="form-select form-select-sm" id="up-bucket"></select>
+                            </div>
+                            <div class="col-md-7">
+                                <label class="form-label mb-1"><small>Prefix (folder), optional</small></label>
+                                <input type="text" class="form-control form-control-sm"
+                                       id="up-prefix" placeholder="rna-seq/hippocampus/" spellcheck="false">
+                            </div>
+                        </div>
+
+                        <div class="mb-2">
+                            <input type="file" class="form-control form-control-sm" id="up-files" multiple>
+                            <small class="text-muted">Folder structure is not preserved by the file
+                                picker; put the path in <em>Prefix</em> instead.</small>
+                        </div>
+
+                        <button class="btn btn-primary btn-sm" id="up-go" disabled>Upload</button>
+                        <button class="btn btn-outline-secondary btn-sm" id="up-cancel"
+                                style="display:none">Cancel</button>
+                        <span class="ms-2" id="up-summary"></span>
+
+                        <div id="up-list" class="mt-3"></div>
+                    </div>
+                </div>
+
+                <h2 id="mc">2. <code>mc</code> — for anything substantial</h2>
 
                 <div class="alert alert-warning">
                     <strong>Watch out: <code>mc</code> is also a file manager.</strong>
@@ -267,6 +325,8 @@ hash -r</code></pre>
     </div>
 
     <script src="js/bidas-manual.js"></script>
+    <script src="js/bidas-upload.js"></script>
+    <script src="js/bidas-upload-ui.js"></script>
 </body>
 
 </html>
