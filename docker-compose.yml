@@ -11,6 +11,10 @@ services:
       MINIO_ROOT_USER: ${MINIO_ROOT_USER}
       MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD}
       MINIO_REGION: ${MINIO_REGION:-us-east-1}
+      # Set to "all" while chasing a crash: Go prints only the panicking
+      # goroutine by default, which for the console upload panic is all
+      # standard library and shows nothing about which MinIO code raced.
+      GOTRACEBACK: ${MINIO_GOTRACEBACK:-}
       # Console lives behind the proxy at PUBLIC_URL/minio/
       MINIO_BROWSER_REDIRECT_URL: ${MINIO_CONSOLE_URL:-${PUBLIC_URL}/minio}
       # Allow the BIDAS site (and anything your proxy fronts) to call the S3 API.
@@ -56,33 +60,44 @@ services:
     networks: [bidas]
     logging: *logging
 
-  # ── Front door: static site + embedded browser + S3/console proxy ─
+  # ── Static half: the website, and the one thing HAProxy cannot do ──
+  # HAProxy has no static file server and no response-body rewriting, so
+  # serving ./overlay over ./web and injecting the integration script stay
+  # with nginx. It sees no MinIO traffic at all.
+  static:
+    build:
+      context: ./static
+    image: bidas-static:local
+    container_name: bidas-static
+    restart: unless-stopped
+    volumes:
+      - ./web:/srv/web:ro
+      - ./overlay:/srv/overlay:ro
+    networks: [bidas]
+    logging: *logging
+
+  # ── Front door: HAProxy. Everything bound for MinIO goes through here ─
   proxy:
     build:
       context: ./proxy
     image: bidas-proxy:local
     container_name: bidas-proxy
     restart: unless-stopped
-    depends_on: [minio]
+    depends_on: [minio, static]
     environment:
       BIDAS_BUCKETS: ${BIDAS_BUCKETS}
       # The config generator reads this one; without it no anonymous bucket
       # route is ever emitted, whatever .env says.
       BIDAS_PUBLIC_BUCKETS: ${BIDAS_PUBLIC_BUCKETS:-}
-      MAX_UPLOAD_SIZE: ${MAX_UPLOAD_SIZE:-0}
-      # Ceilings that keep this stack from swamping the reverse proxy in
-      # front of it. Empty = unlimited; see .env.example.
+      # Ceilings. HAProxy can limit a request body as well as a response,
+      # which nginx could not - see .env.example.
       BIDAS_LIMIT_RATE: ${BIDAS_LIMIT_RATE:-}
-      BIDAS_LIMIT_RATE_AFTER: ${BIDAS_LIMIT_RATE_AFTER:-50m}
-      BIDAS_LIMIT_CONN: ${BIDAS_LIMIT_CONN:-}
+      BIDAS_LIMIT_UPLOAD_RATE: ${BIDAS_LIMIT_UPLOAD_RATE:-}
     ports:
       # Web site, embedded data browser, MinIO console, direct object URLs
       - "${BIDAS_HTTP_PORT}:80"
       # Raw S3 API root, for mc / aws-cli / boto3
       - "${BIDAS_S3_PORT}:9000"
-    volumes:
-      - ./web:/srv/web:ro
-      - ./overlay:/srv/overlay:ro
     networks: [bidas]
     logging: *logging
 

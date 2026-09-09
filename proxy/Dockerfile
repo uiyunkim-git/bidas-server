@@ -1,8 +1,10 @@
-FROM nginx:alpine
+FROM haproxy:alpine
 
-# Config is generated at container start from $BIDAS_BUCKETS so that bucket
-# routes stay in sync with the compose environment.
-COPY 40-bidas-config.sh /docker-entrypoint.d/40-bidas-config.sh
-RUN chmod +x /docker-entrypoint.d/40-bidas-config.sh
+# Config is rendered at container start from the compose environment so that
+# ports and bucket routes stay in sync with .env.
+USER root
+COPY entrypoint.sh /entrypoint.sh
+RUN chmod +x /entrypoint.sh
 
 EXPOSE 80 9000
+ENTRYPOINT ["/entrypoint.sh"]
