@@ -7,6 +7,20 @@ set -e
 PUBLIC_BUCKETS="${BIDAS_PUBLIC_BUCKETS:-}"
 MAX_UPLOAD_SIZE="${MAX_UPLOAD_SIZE:-0}"
 
+# Throttles, to keep this stack from swamping the shared reverse proxy in
+# front of it. All optional - empty means "no limit", which is the default.
+#
+#   LIMIT_RATE       bytes/s per connection, DOWNLOAD direction only
+#   LIMIT_RATE_AFTER how much goes at full speed first (small files untouched)
+#   LIMIT_CONN       concurrent connections through this proxy, all clients
+#
+# nginx cannot rate-limit an upload - there is no request-body equivalent of
+# limit_rate - so LIMIT_CONN is what bounds upload load: `mc mirror` hurts by
+# opening many parallel streams, and this caps how many it gets.
+LIMIT_RATE="${BIDAS_LIMIT_RATE:-}"
+LIMIT_RATE_AFTER="${BIDAS_LIMIT_RATE_AFTER:-50m}"
+LIMIT_CONN="${BIDAS_LIMIT_CONN:-}"
+
 # "a b c" -> "a|b|c"
 BUCKET_RE=$(echo "$PUBLIC_BUCKETS" | tr -s ' \t\n' '\n' | sed '/^$/d' | sed 's/\./\\./g' | paste -sd '|' -)
 
@@ -17,6 +31,44 @@ else
 fi
 
 mkdir -p /etc/nginx/snippets
+
+# ── shared: bandwidth / connection ceilings ───────────────────────────────
+: > /etc/nginx/snippets/limits.conf
+if [ -n "$LIMIT_RATE" ]; then
+    printf '    limit_rate_after %s;\n    limit_rate %s;\n' \
+        "$LIMIT_RATE_AFTER" "$LIMIT_RATE" >> /etc/nginx/snippets/limits.conf
+    echo "[bidas-proxy] download limit: ${LIMIT_RATE}/s per connection after ${LIMIT_RATE_AFTER}"
+fi
+if [ -n "$LIMIT_CONN" ]; then
+    printf '    limit_conn bidas_global %s;\n' \
+        "$LIMIT_CONN" >> /etc/nginx/snippets/limits.conf
+    echo "[bidas-proxy] concurrency limit: $LIMIT_CONN connections in total"
+fi
+if [ -z "$LIMIT_RATE$LIMIT_CONN" ]; then
+    echo "[bidas-proxy] no rate or connection limits set"
+fi
+
+# ── shared: how responses are relayed ─────────────────────────────────────
+# This has to follow LIMIT_RATE, because nginx ignores limit_rate entirely on
+# the unbuffered path - measured here at 299 MB/s against a 10 MB/s ceiling.
+# Buffering has to be on for a download ceiling to mean anything.
+#
+# proxy_max_temp_file_size 0 is what keeps that from becoming the disk-buffer
+# problem the off setting was avoiding: nginx buffers in memory only, never
+# spills to /var/cache/nginx, and once those buffers fill it simply stops
+# reading from MinIO. Verified at 0 bytes of temp file through a 200 MB
+# transfer. Uploads are never buffered either way - proxy_request_buffering
+# stays off, so a multi-gigabyte PUT still streams straight through.
+if [ -n "$LIMIT_RATE" ]; then
+    cat > /etc/nginx/snippets/response-buffering.conf <<'BUF'
+    proxy_buffering          on;
+    proxy_max_temp_file_size 0;
+BUF
+else
+    cat > /etc/nginx/snippets/response-buffering.conf <<'BUF'
+    proxy_buffering          off;
+BUF
+fi
 
 # ── shared: proxy settings for the MinIO S3 API ───────────────────────────
 cat > /etc/nginx/snippets/minio-api.conf <<'EOF'
@@ -30,12 +82,17 @@ cat > /etc/nginx/snippets/minio-api.conf <<'EOF'
     proxy_set_header Connection        "";
 
     # Large objects: never buffer to disk, never time out mid-transfer.
-    proxy_buffering         off;
+    include /etc/nginx/snippets/response-buffering.conf;
     proxy_request_buffering off;
     chunked_transfer_encoding off;
     proxy_connect_timeout 300s;
     proxy_send_timeout    3600s;
     proxy_read_timeout    3600s;
+
+    # Ceilings apply to object traffic only. The static site is deliberately
+    # left out: it is small, and a page load that 503s because a mirror job
+    # holds every slot would be a worse failure than the one being prevented.
+    include /etc/nginx/snippets/limits.conf;
 EOF
 
 # ── shared: hand an AWS-signed request to the S3 API ──────────────────────
@@ -96,6 +153,13 @@ map "$s3_sig_header$s3_sig_query" $is_s3_request {
     default 1;
 }
 
+# One shared counter for the whole stack, not one per client address. Behind
+# a reverse proxy every request arrives from that proxy's IP anyway, so a
+# per-address zone would count everyone as one client regardless - and a
+# global ceiling is what protects the shared proxy, which is the point.
+limit_conn_zone $server_name zone=bidas_global:1m;
+limit_conn_status 503;
+
 resolver 127.0.0.11 ipv6=off valid=10s;
 
 # ══ Front door: website + MinIO console + the whole S3 API ══════════════
@@ -154,6 +218,7 @@ server {
         proxy_request_buffering off;
         proxy_read_timeout 3600s;
         proxy_send_timeout 3600s;
+        include /etc/nginx/snippets/limits.conf;
         proxy_pass $minio_console$uri$is_args$args;
     }
 

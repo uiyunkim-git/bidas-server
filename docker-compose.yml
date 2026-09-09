@@ -66,7 +66,15 @@ services:
     depends_on: [minio]
     environment:
       BIDAS_BUCKETS: ${BIDAS_BUCKETS}
+      # The config generator reads this one; without it no anonymous bucket
+      # route is ever emitted, whatever .env says.
+      BIDAS_PUBLIC_BUCKETS: ${BIDAS_PUBLIC_BUCKETS:-}
       MAX_UPLOAD_SIZE: ${MAX_UPLOAD_SIZE:-0}
+      # Ceilings that keep this stack from swamping the reverse proxy in
+      # front of it. Empty = unlimited; see .env.example.
+      BIDAS_LIMIT_RATE: ${BIDAS_LIMIT_RATE:-}
+      BIDAS_LIMIT_RATE_AFTER: ${BIDAS_LIMIT_RATE_AFTER:-50m}
+      BIDAS_LIMIT_CONN: ${BIDAS_LIMIT_CONN:-}
     ports:
       # Web site, embedded data browser, MinIO console, direct object URLs
       - "${BIDAS_HTTP_PORT}:80"
