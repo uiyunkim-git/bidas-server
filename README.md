@@ -33,6 +33,7 @@ On a fresh machine:
 git clone https://github.com/uiyunkim-git/bidas-server.git && cd bidas-server
 
 ./scripts/update-web.sh          # fetches the website into ./web (required)
+./scripts/install-mc.sh          # the MinIO client, as ./scripts/mc (recommended)
 
 cp .env.example .env
 $EDITOR .env                     # set MINIO_ROOT_PASSWORD and PUBLIC_URL
@@ -318,6 +319,22 @@ Both pages fill their endpoint, region, bucket and account names from
 
 From the command line:
 
+> **Three traps, all of which look like "`mc` is broken":**
+>
+> - **`mc` is also a file manager.** `apt install mc` gives you GNU Midnight
+>   Commander, not the MinIO client — a blue two-panel browser instead of your
+>   command. `mc --version` must say `mc version RELEASE.…`. Install from
+>   `dl.min.io` into `/usr/local/bin`, or use MinIO's `.deb`/`.rpm`, whose
+>   binary is named **`mcli`**. Per-OS steps: [`/manual.html`](https://bidas.kaist.ac.kr/manual.html#mc).
+> - **That download needs `curl -L`.** `dl.min.io` answers with a `302` to
+>   GitHub, so `curl -O https://dl.min.io/…/mc` writes the 141-byte redirect
+>   page and names it `mc`. Running it fails with
+>   `mc: line 1: a: No such file or directory` — the shell reading `<a href=…>`.
+>   Use `curl -fsSLO`, or `./scripts/install-mc.sh`, which does and then verifies
+>   what it got.
+> - **The endpoint takes no path.** `https://bidas.kaist.ac.kr` works;
+>   `.../minio` is rejected — that is the browser console, not the S3 API.
+
 ```bash
 # register the repository once - same address as the website
 mc alias set bidas https://bidas.kaist.ac.kr ACCESS_KEY SECRET_KEY
@@ -344,7 +361,13 @@ mc anonymous set none bidas/public                   # close it again
 
 ### The `mc` binary on the NAS
 
-`./scripts/mc` is the MinIO client, downloaded during setup, and
+`/usr/bin/mc` here is **Midnight Commander**, so nothing in this stack calls
+`mc` from `PATH`. Install the real client as `./scripts/mc`:
+
+```bash
+./scripts/install-mc.sh     # refuses anything that is not MinIO's client
+```
+
 `./scripts/mc.sh <args>` runs it against this deployment with the admin alias
 already configured — no `sudo`, no Docker:
 
@@ -399,6 +422,7 @@ S3 API — see *One origin for the website and the S3 API*.
 ├── seed/                 mirrored into the buckets on every start
 ├── data/minio/           the object store itself — back this up
 └── scripts/
+    ├── install-mc.sh     download the MinIO client to ./scripts/mc
     ├── mc                the MinIO client (git-ignored)
     ├── mc.sh             run mc against this stack as admin
     └── update-web.sh     git pull the website

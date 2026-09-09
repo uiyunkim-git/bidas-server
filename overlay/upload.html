@@ -37,20 +37,12 @@
                 <p class="text-muted">For data contributors depositing sequencing runs into the
                     repository. Just fetching data? See <a href="manual.html">How to Download</a>.</p>
 
-                <div class="alert alert-info">
-                    <strong>Uploading requires the repository's administrator credentials.</strong>
-                    If you are depositing data you will already have been given them; if not, contact
-                    KAIST-BISL. Read-only accounts cannot write &mdash; they fail with
-                    <code>AccessDenied</code> the moment they try.
-                </div>
-
                 <div class="alert alert-warning">
-                    <strong>This account can do everything.</strong> It can delete any object in any
-                    bucket, and there is no undo. Read
-                    <a href="#overwriting">Overwriting and deleting</a> before you run anything with
-                    <code>--remove</code> or <code>rm</code> in it, and do not paste the password
-                    into a script &mdash; mint an
-                    <a href="#accesskeys">access key</a> for that instead.
+                    <strong>There is no undo.</strong> A mistaken <code>rm</code> or
+                    <code>--remove</code> is permanent, so read
+                    <a href="#overwriting">Overwriting and deleting</a> first. Don&rsquo;t put the
+                    password in a script either &mdash; mint an
+                    <a href="#accesskeys">access key</a> scoped to one bucket.
                 </div>
 
                 <div class="row mb-2">
@@ -88,30 +80,57 @@
                     multi-gigabyte files badly. Use <code>mc mirror</code>, which resumes.
                 </div>
 
-                <h2>1. In your web browser</h2>
-                <p>Open the <a class="js-console-link" href="/minio/" target="_blank" rel="noopener">MinIO console</a>
-                    and sign in with the administrator account.</p>
-                <ol>
-                    <li>Pick a bucket, or press <em>Create Bucket</em>.</li>
-                    <li>Navigate into the prefix you want, or press
-                        <em>Create new path</em> to make one.</li>
-                    <li>Press <em>Upload</em> and choose files, or drag them onto the file list.
-                        <em>Upload Folder</em> keeps the directory structure.</li>
-                </ol>
-                <p>Progress shows in the bottom-right. Leave the tab open until it finishes.</p>
+                <h2 id="mc">1. <code>mc</code> — for anything substantial</h2>
 
-                <h2>2. <code>mc</code> — for anything substantial</h2>
+                <div class="alert alert-warning">
+                    <strong>Watch out: <code>mc</code> is also a file manager.</strong>
+                    <code>apt install mc</code> and <code>brew install mc</code> give you GNU
+                    Midnight Commander, not this. If a blue two-panel browser fills your terminal,
+                    that is what you have &mdash; press <kbd>F10</kbd> to quit.
+                    <code>mc --version</code> must say <code>mc version RELEASE.…</code>
+                </div>
 
-                <h4>Install</h4>
-<pre><code># Linux
-curl -O https://dl.min.io/client/mc/release/linux-amd64/mc
+                <h4>Install &mdash; pick your system</h4>
+                <table class="table table-sm table-bordered">
+                    <thead><tr><th>System</th><th>Install</th><th>Command</th></tr></thead>
+                    <tbody>
+                        <tr>
+                            <td>Linux</td>
+<td><pre class="mb-0"><code>curl -fsSLO https://dl.min.io/client/mc/release/linux-amd64/mc
 chmod +x mc &amp;&amp; sudo mv mc /usr/local/bin/
-
-# macOS
-brew install minio/stable/mc</code></pre>
-
+hash -r</code></pre>
+                                <small class="text-muted"><code>-L</code> is required &mdash;
+                                    <code>dl.min.io</code> redirects, and a plain
+                                    <code>curl -O</code> saves the redirect page as
+                                    <code>mc</code></small></td>
+                            <td><code>mc</code></td>
+                        </tr>
+                        <tr>
+                            <td>Linux, via MinIO&rsquo;s <code>.deb</code>/<code>.rpm</code></td>
+                            <td>see <a href="manual.html#mc">How to Download</a></td>
+                            <td><code>mcli</code></td>
+                        </tr>
+                        <tr>
+                            <td>macOS</td>
+<td><pre class="mb-0"><code>brew install minio/stable/mc</code></pre>
+                                <small class="text-muted">the tap prefix matters</small></td>
+                            <td><code>mc</code></td>
+                        </tr>
+                        <tr>
+                            <td>Windows</td>
+<td><pre class="mb-0"><code>Invoke-WebRequest -Uri https://dl.min.io/client/mc/release/windows-amd64/mc.exe -OutFile mc.exe</code></pre></td>
+                            <td><code>.\mc.exe</code></td>
+                        </tr>
+                    </tbody>
+                </table>
+                <p><small class="text-muted">Whichever name the last column gives you, type it
+                    wherever this page says <code>mc</code>. Per-OS detail is on
+                    <a href="manual.html#mc">How to Download</a>.</small></p>
                 <h4>Register this repository</h4>
 <pre><code class="js-mc-alias">&mdash;</code></pre>
+                <p><small class="text-muted">The endpoint is the plain site address with nothing
+                    after it. <code>mc</code> refuses a URL with a path, so do not append
+                    <code>/minio</code> &mdash; that address is the browser console only.</small></p>
 
                 <h4>Upload</h4>
 <pre><code class="js-mc-upload">&mdash;</code></pre>
@@ -132,7 +151,7 @@ brew install minio/stable/mc</code></pre>
                     ETag of a multipart upload is <em>not</em> a plain MD5, so do not compare it
                     against <code>md5sum</code> output.</small></p>
 
-                <h2>3. Python (<code>boto3</code>)</h2>
+                <h2>2. Python (<code>boto3</code>)</h2>
                 <p>For pipelines. <code>upload_file</code> does multipart and retries on its own.</p>
 <pre><code class="js-boto3-upload">&mdash;</code></pre>
 
@@ -192,6 +211,21 @@ brew install minio/stable/mc</code></pre>
 
                 <h2>Troubleshooting</h2>
                 <dl>
+                    <dt><code>mc</code> opens a blue file manager</dt>
+                    <dd>That is Midnight Commander, not the MinIO client. <kbd>F10</kbd> quits it;
+                        install the right one from <a href="#mc">section 1</a>. With MinIO&rsquo;s
+                        <code>.deb</code>/<code>.rpm</code>, the command is <code>mcli</code>.</dd>
+
+                    <dt><code>mc: line 1: a: No such file or directory</code></dt>
+                    <dd>The download was a 141-byte HTML redirect page rather than the client:
+                        <code>curl</code> needs <code>-L</code> to follow <code>dl.min.io</code>'s
+                        redirect. Delete it (<code>sudo rm -f /usr/local/bin/mc</code>) and re-run
+                        the install line above with its flags intact.</dd>
+
+                    <dt><code>Invalid URL … without resource component</code></dt>
+                    <dd>Drop the <code>/minio</code> from the endpoint &mdash; use the bare site
+                        address.</dd>
+
                     <dt><code>AccessDenied</code> on upload, but downloads work</dt>
                     <dd>You are signed in with a read-only account. Uploading needs the administrator
                         account, or a key scoped to the <code>bidas-upload</code> policy.</dd>

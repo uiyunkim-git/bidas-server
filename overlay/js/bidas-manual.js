@@ -35,6 +35,30 @@
         setAll('.js-share',
             'mc share download --expire 168h bidas/' + sample);
 
+        setAll('.js-mc-browse',
+            '# buckets you can see\n' +
+            'mc ls bidas\n\n' +
+            '# inside one bucket\n' +
+            'mc ls bidas/' + restricted + '\n' +
+            'mc ls --recursive bidas/' + restricted + '/rna-seq/hippocampus/\n\n' +
+            '# how much data is in there\n' +
+            'mc du bidas/' + restricted);
+
+        setAll('.js-mc-download',
+            '# one file\n' +
+            'mc cp bidas/' + sample + ' .\n\n' +
+            '# a whole prefix, in parallel\n' +
+            'mc cp --recursive bidas/' + restricted + '/rna-seq/hippocampus/ ./hippocampus/\n\n' +
+            '# keep a local copy in sync - restartable, so a dropped connection\n' +
+            '# costs nothing: re-run it and only what is missing is fetched\n' +
+            'mc mirror bidas/' + restricted + '/rna-seq/ ./' + restricted + '/');
+
+        setAll('.js-mc-inspect',
+            '# size, etag and content type, without downloading\n' +
+            'mc stat bidas/' + sample + '\n\n' +
+            '# print a small text object straight to the terminal\n' +
+            'mc cat bidas/' + sample);
+
         setAll('.js-mc-alias',
             'mc alias set bidas ' + base + ' YOUR_ACCESS_KEY YOUR_SECRET_KEY\n' +
             'mc ls bidas');

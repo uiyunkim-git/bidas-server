@@ -14,6 +14,7 @@ overlay/minio.json
 web/
 # MinIO client binary (~30 MB)
 scripts/mc
+scripts/mc.download
 # its credential store - holds the admin secret in plain text
 scripts/.mc/
 
