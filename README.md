@@ -71,6 +71,35 @@ the NAS itself; you do not have to expose it.
 
 Change the ports in `.env` (`BIDAS_HTTP_PORT`, `BIDAS_S3_PORT`) if they clash.
 
+### Not swamping a shared proxy
+
+If the proxy in front of this stack also serves other things, a bulk transfer
+here can starve them — everything leaves through one port, so the ceiling
+belongs here. Three optional settings in `.env`, all empty by default:
+
+| Setting | Bounds |
+| --- | --- |
+| `BIDAS_LIMIT_RATE` | download bytes/s **per connection**, e.g. `60m` |
+| `BIDAS_LIMIT_RATE_AFTER` | how much goes at full speed first (`50m`) |
+| `BIDAS_LIMIT_CONN` | concurrent connections, counted across all clients |
+
+Worst-case egress is the two multiplied — `16 × 60m` is ~960 MB/s, so pick the
+pair against what the shared proxy can absorb, not each number alone. They
+cover object and console traffic; the static site is exempt on purpose, so a
+page load never 503s because a mirror job holds every slot. Over the limit,
+requests get `503` — if `mc` users start seeing those, raise `BIDAS_LIMIT_CONN`.
+
+Two things nginx cannot do here, so do not reach for them:
+
+- **There is no upload rate limit.** `limit_rate` covers responses only, and
+  nginx has no request-body equivalent. `BIDAS_LIMIT_CONN` is what bounds
+  upload load, by capping how many parallel streams `mc mirror` gets. On the
+  client side, `mc --limit-upload 50MiB` works.
+- **`limit_rate` is ignored while `proxy_buffering` is off.** Measured here,
+  a 10 MB/s ceiling on the unbuffered path ran at 299 MB/s. The generator
+  turns buffering on whenever a rate is set, paired with
+  `proxy_max_temp_file_size 0` so that never means buffering to disk.
+
 ### What your proxy must forward
 
 - **`Host` header unchanged.** S3 signatures (SigV4) cover the `Host` header. A
