@@ -6,6 +6,11 @@ HTTP_PORT="${PROXY_HTTP_PORT:-80}"
 S3_PORT="${PROXY_S3_PORT:-9000}"
 PUBLIC_BUCKETS="${BIDAS_PUBLIC_BUCKETS:-}"
 
+# Where the admin GUI lives. Normalised to /path (no trailing slash) for the
+# ACLs below; the container gets the trailing-slash form for its <base href>.
+ADMIN_PATH="${BIDAS_ADMIN_PATH:-/admin/}"
+ADMIN_PATH="/$(echo "$ADMIN_PATH" | sed 's#^/*##; s#/*$##')"
+
 # "a b c" -> "a|b|c"
 BUCKET_RE=$(echo "$PUBLIC_BUCKETS" | tr -s ' \t\n' '\n' | sed '/^$/d' | sed 's/\./\\./g' | paste -sd '|' -)
 
@@ -84,6 +89,8 @@ frontend front
     acl is_s3_qry urlp(X-Amz-Signature) -m found
     acl is_console path /minio
     acl is_console_sub path_beg /minio/
+    acl is_admin path ${ADMIN_PATH}
+    acl is_admin_sub path_beg ${ADMIN_PATH}/
 EOF
 
 if [ -n "$BUCKET_RE" ]; then
@@ -96,6 +103,7 @@ fi
 cat >> "$CFG" <<'EOF'
 
     http-request redirect location /minio/ code 301 if is_console
+    http-request redirect location ADMIN_PATH_PLACEHOLDER/ code 301 if is_admin
 EOF
 
 [ -n "$RULES" ] && echo "$RULES" >> "$CFG"
@@ -109,6 +117,7 @@ EOF
 
 cat >> "$CFG" <<EOF
     use_backend console if is_console_sub
+    use_backend admin   if is_admin_sub
     default_backend static
 
 # ══ Plain S3 API root - a signature-detection-free fallback ═════════════
@@ -136,10 +145,21 @@ backend console
     http-request set-path %[path,regsub(^/minio/?,/)]
     server console minio:9001 maxconn 512
 
+backend admin
+    # Same reason as the console backend: stripped here, not in the frontend,
+    # so the ACL that selects this backend still matches when it is evaluated.
+    # CONSOLE_SUBPATH only changes the SPA's <base href>; the server itself
+    # still answers at the root, so the prefix has to come off here.
+    http-request set-path %[path,regsub(^ADMIN_PATH_PLACEHOLDER/?,/)]
+    server console console:9090 maxconn 512
+
 backend static
     server web static:8080 maxconn 512
 EOF
 
+sed -i "s#ADMIN_PATH_PLACEHOLDER#${ADMIN_PATH}#g" "$CFG"
+
+echo "[bidas-proxy] admin GUI at ${ADMIN_PATH}/"
 echo "[bidas-proxy] configuration generated"
 echo "[bidas-proxy] listening on ${HTTP_PORT} (site + console) and ${S3_PORT} (s3 api)"
 

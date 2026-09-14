@@ -96,6 +96,28 @@ response but has no request-body equivalent, and its `limit_rate` is ignored
 outright while `proxy_buffering` is off, which is how large objects have to
 be served.
 
+### The admin GUI at `/admin/`
+
+MinIO stripped the admin screens out of its built-in console and then deleted
+`github.com/minio/console` outright, which left `/minio/` as an object browser
+and nothing else. [`georgmangold/console`](https://github.com/georgmangold/console)
+is the community fork that kept them, and it runs as its own container here.
+
+| Path | What it is |
+| --- | --- |
+| `/admin/` | users, groups, policies, access keys, settings, monitoring |
+| `/minio/` | MinIO's built-in console — object browser only |
+
+Sign in with the same credentials either takes. `CONSOLE_SUBPATH` only rewrites
+the SPA's `<base href>` — the server still answers at its own root — so the
+proxy strips the prefix, exactly as it does for `/minio/`. Move it with
+`BIDAS_ADMIN_PATH` in `.env`.
+
+> **Anyone who can reach `/admin/` can try to sign in as an administrator.**
+> It is behind whatever the upstream proxy allows and nothing else. If that
+> proxy can restrict a path by network or by auth, this is the path to
+> restrict.
+
 ### What your proxy must forward
 
 - **`Host` header unchanged.** S3 signatures (SigV4) cover the `Host` header. A

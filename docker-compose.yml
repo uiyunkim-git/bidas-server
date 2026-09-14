@@ -60,6 +60,28 @@ services:
     networks: [bidas]
     logging: *logging
 
+  # ── Admin GUI ─────────────────────────────────────────────────────
+  # MinIO stripped the admin screens out of its built-in console and then
+  # deleted github.com/minio/console outright; this is the community fork
+  # that kept them - users, policies, access keys, settings, monitoring.
+  #
+  # CONSOLE_SUBPATH only rewrites <base href> in the SPA, it does not move
+  # the server's own routes, so the proxy still strips the prefix the same
+  # way it does for MinIO's built-in console at /minio/.
+  console:
+    image: ${CONSOLE_IMAGE:-ghcr.io/georgmangold/console:v1.9.1}
+    container_name: bidas-console
+    restart: unless-stopped
+    depends_on:
+      minio: { condition: service_healthy }
+    environment:
+      CONSOLE_MINIO_SERVER: http://minio:9000
+      CONSOLE_MINIO_REGION: ${MINIO_REGION:-us-east-1}
+      CONSOLE_SUBPATH: ${BIDAS_ADMIN_PATH:-/admin/}
+      CONSOLE_BROWSER_REDIRECT_URL: ${PUBLIC_URL}${BIDAS_ADMIN_PATH:-/admin/}
+    networks: [bidas]
+    logging: *logging
+
   # ── Static half: the website, and the one thing HAProxy cannot do ──
   # HAProxy has no static file server and no response-body rewriting, so
   # serving ./overlay over ./web and injecting the integration script stay
@@ -83,7 +105,7 @@ services:
     image: bidas-proxy:local
     container_name: bidas-proxy
     restart: unless-stopped
-    depends_on: [minio, static]
+    depends_on: [minio, static, console]
     environment:
       BIDAS_BUCKETS: ${BIDAS_BUCKETS}
       # The config generator reads this one; without it no anonymous bucket
@@ -93,6 +115,7 @@ services:
       # which nginx could not - see .env.example.
       BIDAS_LIMIT_RATE: ${BIDAS_LIMIT_RATE:-}
       BIDAS_LIMIT_UPLOAD_RATE: ${BIDAS_LIMIT_UPLOAD_RATE:-}
+      BIDAS_ADMIN_PATH: ${BIDAS_ADMIN_PATH:-/admin/}
     ports:
       # Web site, embedded data browser, MinIO console, direct object URLs
       - "${BIDAS_HTTP_PORT}:80"
