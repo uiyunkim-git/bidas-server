@@ -113,10 +113,28 @@ the SPA's `<base href>` — the server still answers at its own root — so the
 proxy strips the prefix, exactly as it does for `/minio/`. Move it with
 `BIDAS_ADMIN_PATH` in `.env`.
 
-> **Anyone who can reach `/admin/` can try to sign in as an administrator.**
-> It is behind whatever the upstream proxy allows and nothing else. If that
-> proxy can restrict a path by network or by auth, this is the path to
-> restrict.
+`BIDAS_ADMIN_ALLOW` restricts who may reach it — `143.248.0.0/16` by default,
+everything else refused with `403` before the login form is served, assets and
+API included.
+
+The check reads `X-Forwarded-For` rather than the connecting address. Behind a
+reverse proxy every request arrives from that proxy, so matching on the
+connecting address would admit the whole internet. That is only sound where the
+upstream proxy *replaces* the header instead of appending to whatever the
+client sent; this one does — a request sent with `X-Forwarded-For: 1.2.3.4`
+arrives here as the real client address. **Check that before trusting this on
+another deployment**, because if the header passes through untouched the rule
+is decoration. The rightmost element is the one read, which stays correct if
+that proxy ever switches to appending.
+
+A request carrying no such header never came through the proxy and is judged on
+the connecting address instead, so a campus machine going straight to the NAS
+port still gets in.
+
+> Restricting by network is not authentication. It keeps scanners and the open
+> internet off the login form; it does nothing about anyone already inside
+> `143.248.0.0/16`. If the upstream proxy can also demand credentials on this
+> path, that is worth doing on top.
 
 ### What your proxy must forward
 

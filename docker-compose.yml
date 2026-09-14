@@ -116,6 +116,7 @@ services:
       BIDAS_LIMIT_RATE: ${BIDAS_LIMIT_RATE:-}
       BIDAS_LIMIT_UPLOAD_RATE: ${BIDAS_LIMIT_UPLOAD_RATE:-}
       BIDAS_ADMIN_PATH: ${BIDAS_ADMIN_PATH:-/admin/}
+      BIDAS_ADMIN_ALLOW: ${BIDAS_ADMIN_ALLOW:-143.248.0.0/16}
     ports:
       # Web site, embedded data browser, MinIO console, direct object URLs
       - "${BIDAS_HTTP_PORT}:80"

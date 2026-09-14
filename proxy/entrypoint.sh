@@ -11,6 +11,24 @@ PUBLIC_BUCKETS="${BIDAS_PUBLIC_BUCKETS:-}"
 ADMIN_PATH="${BIDAS_ADMIN_PATH:-/admin/}"
 ADMIN_PATH="/$(echo "$ADMIN_PATH" | sed 's#^/*##; s#/*$##')"
 
+# Networks allowed to reach the admin GUI. Everything else gets 403.
+#
+# The check is on X-Forwarded-For, not on src: behind the reverse proxy every
+# request arrives from that proxy's address, so src would let the whole
+# internet through. Measured against this deployment, the upstream proxy
+# replaces X-Forwarded-For with the address it saw rather than appending to a
+# client-supplied one - a request carrying "X-Forwarded-For: 1.2.3.4" arrives
+# here as the real client address - so the header cannot be forged from
+# outside. The rightmost element is read, which stays correct if that proxy
+# ever switches to appending.
+#
+# A request with no X-Forwarded-For at all never came through that proxy, so
+# it is judged on src instead. Reaching the published port from the network
+# keeps the real client address, so campus machines going straight to the NAS
+# still get in; a request originating on the NAS itself arrives from the
+# Docker gateway, which is not in the list, and is refused.
+ADMIN_ALLOW="${BIDAS_ADMIN_ALLOW:-143.248.0.0/16}"
+
 # "a b c" -> "a|b|c"
 BUCKET_RE=$(echo "$PUBLIC_BUCKETS" | tr -s ' \t\n' '\n' | sed '/^$/d' | sed 's/\./\\./g' | paste -sd '|' -)
 
@@ -91,6 +109,12 @@ frontend front
     acl is_console_sub path_beg /minio/
     acl is_admin path ${ADMIN_PATH}
     acl is_admin_sub path_beg ${ADMIN_PATH}/
+    acl admin_area path ${ADMIN_PATH}
+    acl admin_area path_beg ${ADMIN_PATH}/
+    acl admin_has_xff req.hdr(X-Forwarded-For) -m found
+    acl admin_xff_ok  req.hdr_ip(X-Forwarded-For,-1) ${ADMIN_ALLOW}
+    acl admin_src_ok  src ${ADMIN_ALLOW}
+    capture request header X-Forwarded-For len 60
 EOF
 
 if [ -n "$BUCKET_RE" ]; then
@@ -101,6 +125,11 @@ else
 fi
 
 cat >> "$CFG" <<'EOF'
+
+    # Refused before the redirect, so a blocked client cannot even learn that
+    # the trailing-slash form exists.
+    http-request deny deny_status 403 if admin_area admin_has_xff !admin_xff_ok
+    http-request deny deny_status 403 if admin_area !admin_has_xff !admin_src_ok
 
     http-request redirect location /minio/ code 301 if is_console
     http-request redirect location ADMIN_PATH_PLACEHOLDER/ code 301 if is_admin
