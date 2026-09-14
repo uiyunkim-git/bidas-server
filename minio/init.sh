@@ -56,21 +56,44 @@ is_public() {
 }
 
 # ── 2. Buckets ───────────────────────────────────────────────────────────
-# BIDAS_BUCKETS may be empty - buckets are usually created in the console.
-# Anything named here is created if missing; nothing is ever removed.
-if [ -z "${BIDAS_BUCKETS:-}" ]; then
-    log "no buckets listed in BIDAS_BUCKETS; leaving the store as it is"
+# Nothing is created here. Buckets are made in the admin GUI or with
+# `mc mb`, and this reads back whatever is actually there.
+#
+# Creating from a list in .env meant a name that drifted from reality became
+# a permanent empty bucket: 'combined-collections' was recreated on every
+# start next to the 'combined-collection' that held the data, and deleting
+# it only made it come back. A list that has to be kept in step with the
+# store by hand will eventually not be, and the store is the thing that
+# knows the truth.
+BUCKETS=""
+if OUT=$($MC ls --json "$ALIAS" 2>/dev/null); then
+    OLD_IFS=$IFS
+    IFS='
+'
+    for line in $OUT; do
+        case "$line" in
+            *'"key":"'*)
+                rest=${line#*\"key\":\"}
+                name=${rest%%\"*}
+                name=${name%/}
+                [ -n "$name" ] && BUCKETS="$BUCKETS $name"
+                ;;
+        esac
+    done
+    IFS=$OLD_IFS
 fi
-for b in ${BIDAS_BUCKETS:-}; do
-    if $MC ls "$ALIAS/$b" >/dev/null 2>&1; then
-        log "bucket '$b' already exists"
-    elif $MC mb --region "$REGION" "$ALIAS/$b" >/dev/null; then
-        log "bucket '$b' created"
-    else
-        fail "could not create bucket '$b'"
-        continue
-    fi
+BUCKETS=${BUCKETS# }
 
+if [ -z "$BUCKETS" ]; then
+    log "no buckets yet - create them in the admin GUI, or: mc mb bidas/NAME"
+else
+    log "buckets present: $BUCKETS"
+fi
+
+# Anonymous access still follows BIDAS_PUBLIC_BUCKETS, which is also what the
+# proxy builds its unsigned routes from - the two have to agree or a bucket is
+# readable by one path and not the other.
+for b in $BUCKETS; do
     if is_public "$b"; then
         if $MC anonymous set download "$ALIAS/$b" >/dev/null; then
             log "bucket '$b' -> anonymous download enabled"
@@ -189,7 +212,7 @@ fi
 # start would resurrect anything you deliberately deleted. Set
 # BIDAS_SEED_ON_START=true in .env to push ./seed/<bucket>/ into the store.
 if [ "${BIDAS_SEED_ON_START:-false}" = "true" ]; then
-    for b in ${BIDAS_BUCKETS:-}; do
+    for b in $BUCKETS; do
         if [ -d "/seed/$b" ]; then
             if $MC mirror --overwrite --quiet "/seed/$b/" "$ALIAS/$b/" >/dev/null; then
                 log "seeded '$b' from ./seed/$b"
@@ -205,7 +228,7 @@ fi
 # ── 5. Config for the site's embedded data browser ───────────────────────
 BUCKET_JSON=""
 SEP=""
-for b in ${BIDAS_BUCKETS:-}; do
+for b in $BUCKETS; do
     if is_public "$b"; then pub=true; else pub=false; fi
     BUCKET_JSON="$BUCKET_JSON$SEP{\"name\":\"$b\",\"public\":$pub}"
     SEP=","
@@ -233,7 +256,7 @@ fi
 
 # ── Summary ──────────────────────────────────────────────────────────────
 log "----------------------------------------------"
-log " buckets : ${BIDAS_BUCKETS:-（created in the console）}"
+log " buckets : ${BUCKETS:-none yet}"
 log " public  : ${BIDAS_PUBLIC_BUCKETS:-none}"
 log " admin   : $MINIO_ROOT_USER"
 log " reader  : ${BIDAS_READONLY_USER:-none (policy bidas-readonly ready)}"

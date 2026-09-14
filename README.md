@@ -297,7 +297,10 @@ account password:
 
 ## Buckets
 
-Created on first start from `BIDAS_BUCKETS` in `.env`.
+Create them in the admin GUI at `/admin/`, or with
+`./scripts/mc.sh mb bidas/NAME`. Nothing in this stack creates a bucket for
+you: `minio/init.sh` reads back whatever the store actually holds and writes
+that into `overlay/minio.json` for the site.
 
 **Every bucket is private.** Only the website itself is open; there is no
 unauthenticated path to any object.
@@ -308,12 +311,14 @@ unauthenticated path to any object.
 | `array-collection` | RNA-Seq: cingulate cortex, choroid plexus, hippocampus |
 | `new-collection` | RNA-Seq: choroid plexus |
 | `depression-collection` | RNA-Seq: prefrontal cortex, cingulate cortex |
-| `combined-collections` | RNA-Seq: liver |
+| `combined-collection` | RNA-Seq: liver |
 | `shared` | example networks, reference scripts, demographic spreadsheets |
 
-Adding one: put the name in `BIDAS_BUCKETS` and `docker compose up -d`. Or just
-create it in the console — nothing in the proxy needs to know about it, because
-signed requests are routed by signature, not by bucket name.
+Adding one: create it, and it appears. Nothing in the proxy needs to know about
+it, because signed requests are routed by signature, not by bucket name. The
+site's bucket list refreshes when `minio-init` next runs, so
+`docker compose up -d --force-recreate minio-init` picks up a new bucket
+without touching MinIO itself.
 
 To deliberately open a bucket to anonymous download, add it to
 `BIDAS_PUBLIC_BUCKETS` as well and rebuild. Only then does its name become a

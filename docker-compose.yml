@@ -45,7 +45,6 @@ services:
       MINIO_REGION: ${MINIO_REGION:-us-east-1}
       PUBLIC_URL: ${PUBLIC_URL}
       BIDAS_S3_PORT: ${BIDAS_S3_PORT}
-      BIDAS_BUCKETS: ${BIDAS_BUCKETS}
       BIDAS_PUBLIC_BUCKETS: ${BIDAS_PUBLIC_BUCKETS}
       BIDAS_SEED_ON_START: ${BIDAS_SEED_ON_START:-false}
       BIDAS_READONLY_USER: ${BIDAS_READONLY_USER}
@@ -107,7 +106,6 @@ services:
     restart: unless-stopped
     depends_on: [minio, static, console]
     environment:
-      BIDAS_BUCKETS: ${BIDAS_BUCKETS}
       # The config generator reads this one; without it no anonymous bucket
       # route is ever emitted, whatever .env says.
       BIDAS_PUBLIC_BUCKETS: ${BIDAS_PUBLIC_BUCKETS:-}
