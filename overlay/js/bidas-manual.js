@@ -25,7 +25,7 @@
         // placeholder rather than inventing a name that does not exist.
         var restricted = (buckets.filter(function (b) { return !b.public; })[0] || {}).name ||
                          (buckets[0] || {}).name || 'BUCKET';
-        var sample = restricted + '/rna-seq/hippocampus/MANIFEST.md';
+        var sample = restricted + '/assay/region/example.txt';
 
         setAll('.js-s3-endpoint', base);
         setAll('.js-s3-endpoint-alt', s3);
@@ -40,7 +40,7 @@
             'mc ls bidas\n\n' +
             '# inside one bucket\n' +
             'mc ls bidas/' + restricted + '\n' +
-            'mc ls --recursive bidas/' + restricted + '/rna-seq/hippocampus/\n\n' +
+            'mc ls --recursive bidas/' + restricted + '/assay/region/\n\n' +
             '# how much data is in there\n' +
             'mc du bidas/' + restricted);
 
@@ -48,10 +48,10 @@
             '# one file\n' +
             'mc cp bidas/' + sample + ' .\n\n' +
             '# a whole prefix, in parallel\n' +
-            'mc cp --recursive bidas/' + restricted + '/rna-seq/hippocampus/ ./hippocampus/\n\n' +
+            'mc cp --recursive bidas/' + restricted + '/assay/region/ ./download/\n\n' +
             '# keep a local copy in sync - restartable, so a dropped connection\n' +
             '# costs nothing: re-run it and only what is missing is fetched\n' +
-            'mc mirror bidas/' + restricted + '/rna-seq/ ./' + restricted + '/');
+            'mc mirror bidas/' + restricted + '/assay/ ./' + restricted + '/');
 
         setAll('.js-mc-inspect',
             '# size, etag and content type, without downloading\n' +
@@ -66,10 +66,10 @@
         setAll('.js-aws-cli',
             '# list a bucket\n' +
             'aws --profile bidas --endpoint-url ' + base + ' \\\n' +
-            '    s3 ls s3://' + restricted + '/rna-seq/\n\n' +
+            '    s3 ls s3://' + restricted + '/assay/\n\n' +
             '# download a prefix\n' +
             'aws --profile bidas --endpoint-url ' + base + ' \\\n' +
-            '    s3 sync s3://' + restricted + '/rna-seq/ ./download/');
+            '    s3 sync s3://' + restricted + '/assay/ ./download/');
 
         setAll('.js-boto3',
             'import boto3\n' +
@@ -83,10 +83,10 @@
             '    config=Config(signature_version="s3v4", s3={"addressing_style": "path"}),\n' +
             ')\n\n' +
             'paginator = s3.get_paginator("list_objects_v2")\n' +
-            'for page in paginator.paginate(Bucket="' + restricted + '", Prefix="rna-seq/"):\n' +
+            'for page in paginator.paginate(Bucket="' + restricted + '", Prefix="assay/"):\n' +
             '    for obj in page.get("Contents", []):\n' +
             '        print(obj["Key"], obj["Size"])\n\n' +
-            's3.download_file("' + restricted + '", "rna-seq/hippocampus/MANIFEST.md", "MANIFEST.md")');
+            's3.download_file("' + restricted + '", "assay/region/example.txt", "example.txt")');
 
         var rows = document.querySelector('.js-bucket-rows');
         if (rows) {
@@ -115,35 +115,35 @@
 
         setAll('.js-mc-upload',
             '# a whole run, resumable - the one to use\n' +
-            'mc mirror --overwrite /data/run_2026_03/ bidas/' + restricted + '/rna-seq/hippocampus/\n\n' +
+            'mc mirror --overwrite /local/path/to/data/ bidas/' + restricted + '/assay/region/\n\n' +
             '# a single file\n' +
-            'mc cp /data/S042_R1.fastq.gz bidas/' + restricted + '/rna-seq/hippocampus/\n\n' +
+            'mc cp /local/path/to/example.fastq.gz bidas/' + restricted + '/assay/region/\n\n' +
             '# a new bucket first, if you need one\n' +
             'mc mb bidas/new-collection');
 
         setAll('.js-mc-watch',
             '# per-file progress is shown as it runs; for a summary afterwards\n' +
-            'mc du   bidas/' + restricted + '/rna-seq/hippocampus/\n' +
-            'mc ls --recursive --summarize bidas/' + restricted + '/rna-seq/hippocampus/');
+            'mc du   bidas/' + restricted + '/assay/region/\n' +
+            'mc ls --recursive --summarize bidas/' + restricted + '/assay/region/');
 
         setAll('.js-mc-verify',
             '# does the remote side now match the local directory?\n' +
             '# a second mirror that transfers nothing is your confirmation\n' +
-            'mc mirror --overwrite /data/run_2026_03/ bidas/' + restricted + '/rna-seq/hippocampus/\n\n' +
+            'mc mirror --overwrite /local/path/to/data/ bidas/' + restricted + '/assay/region/\n\n' +
             '# size, etag and content type of one object\n' +
-            'mc stat bidas/' + restricted + '/rna-seq/hippocampus/S042_R1.fastq.gz\n\n' +
+            'mc stat bidas/' + restricted + '/assay/region/example.fastq.gz\n\n' +
             '# anything left half-uploaded?\n' +
             'mc ls --incomplete bidas/' + restricted + '/');
 
         setAll('.js-mc-danger',
             '# mirror the deletions too: removes anything on the server that is\n' +
             '# NOT in the local directory. Destructive - check with --dry-run first.\n' +
-            'mc mirror --remove --dry-run /data/run_2026_03/ bidas/' + restricted + '/rna-seq/hippocampus/\n\n' +
+            'mc mirror --remove --dry-run /local/path/to/data/ bidas/' + restricted + '/assay/region/\n\n' +
             '# delete a prefix outright\n' +
-            'mc rm --recursive --force bidas/' + restricted + '/rna-seq/hippocampus/');
+            'mc rm --recursive --force bidas/' + restricted + '/assay/region/');
 
         setAll('.js-mc-accesskey',
-            'mc admin accesskey create bidas/ --name "hippocampus pipeline"\n\n' +
+            'mc admin accesskey create bidas/ --name "pipeline"\n\n' +
             '# list and revoke\n' +
             'mc admin accesskey ls bidas/\n' +
             'mc admin accesskey rm bidas/ ACCESS_KEY');
@@ -169,7 +169,7 @@
 
         setAll('.js-scoped-key',
             'mc admin accesskey create bidas/ \\\n' +
-            '    --name "hippocampus pipeline" \\\n' +
+            '    --name "pipeline" \\\n' +
             '    --policy ./upload-only.json');
 
         setAll('.js-boto3-upload',
@@ -187,9 +187,9 @@
             '# multipart above 64 MB, 4 parts at a time, retried automatically\n' +
             'cfg = TransferConfig(multipart_threshold=64 * 1024**2, max_concurrency=4)\n\n' +
             's3.upload_file(\n' +
-            '    "/data/run_2026_03/S042_R1.fastq.gz",\n' +
+            '    "/local/path/to/data/example.fastq.gz",\n' +
             '    "' + restricted + '",\n' +
-            '    "rna-seq/hippocampus/S042_R1.fastq.gz",\n' +
+            '    "assay/region/example.fastq.gz",\n' +
             '    Config=cfg,\n' +
             ')');
 

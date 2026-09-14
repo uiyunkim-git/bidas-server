@@ -3,7 +3,7 @@
 #
 #   ./scripts/mc.sh ls bidas
 #   ./scripts/mc.sh admin user list bidas
-#   ./scripts/mc.sh mirror /volume1/data/fastq/ bidas/array-collection/rna-seq/
+#   ./scripts/mc.sh mirror /local/path/to/data/ bidas/BUCKET/assay/region/
 #
 # Uses ./scripts/mc if present (install it with ./scripts/install-mc.sh),
 # otherwise falls back to running mc inside the stack's own image.

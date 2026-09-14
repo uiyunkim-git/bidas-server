@@ -327,13 +327,13 @@ or set `BIDAS_SEED_ON_START=true` and `docker compose up -d` to mirror every
 Don't route hundreds of gigabytes through `./seed` — copy straight in:
 
 ```bash
-./scripts/mc.sh mirror /seed/staging bidas/neuropathology-consortium/rna-seq/hippocampus/
+./scripts/mc.sh mirror /seed/staging bidas/neuropathology-consortium/assay/region/
 ```
 
 or from a workstation, after `mc alias set bidas https://bidas.kaist.ac.kr ADMIN_USER ADMIN_PASSWORD`:
 
 ```bash
-mc mirror --overwrite /data/fastq/ bidas/neuropathology-consortium/rna-seq/hippocampus/
+mc mirror --overwrite /local/path/to/data/ bidas/neuropathology-consortium/assay/region/
 ```
 
 You can also drag files straight into a bucket in the MinIO console, which is
@@ -389,8 +389,8 @@ mc alias set bidas https://bidas.kaist.ac.kr ACCESS_KEY SECRET_KEY
 mc ls bidas                                          # buckets
 mc ls --recursive bidas/array-collection/            # everything in one bucket
 mc du bidas/array-collection                         # size on disk
-mc cp bidas/shared/examples/Cytokine.tsv .           # one file
-mc mirror bidas/array-collection/rna-seq/ ./local/   # a whole tree, resumable
+mc cp bidas/shared/examples/example.tsv .           # one file
+mc mirror bidas/array-collection/assay/ ./local/   # a whole tree, resumable
 mc share download --expire 168h bidas/shared/README.md
 ```
 
@@ -421,7 +421,7 @@ already configured — no `sudo`, no Docker:
 ```bash
 ./scripts/mc.sh ls bidas
 ./scripts/mc.sh admin info bidas
-./scripts/mc.sh mirror /volume1/data/fastq/ bidas/array-collection/rna-seq/
+./scripts/mc.sh mirror /volume1/local/path/to/data/ bidas/array-collection/assay/
 ```
 
 Its credential store is `./scripts/.mc/config.json`, which holds the **admin
@@ -463,9 +463,7 @@ S3 API — see *One origin for the website and the S3 API*.
 │   ├── minio.json          generated at boot; endpoint + bucket list
 │   └── js/
 │       ├── bidas-integration.js   injected into every page; groups the menu
-│       ├── bidas-manual.js        fills both guides with live config
-│       ├── bidas-upload.js        SigV4 signing + multipart, in the browser
-│       └── bidas-upload-ui.js     the upload form on upload.html
+│       └── bidas-manual.js        fills both guides with live config
 ├── proxy/                HAProxy image: routes S3, both consoles, the site
 ├── static/               nginx image: serves the site, injects the script
 ├── minio/init.sh         buckets, policies, users, seed, minio.json
