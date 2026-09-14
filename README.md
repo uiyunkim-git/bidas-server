@@ -463,8 +463,11 @@ S3 API — see *One origin for the website and the S3 API*.
 │   ├── minio.json          generated at boot; endpoint + bucket list
 │   └── js/
 │       ├── bidas-integration.js   injected into every page; groups the menu
-│       └── bidas-manual.js        fills both guides with live config
-├── proxy/                nginx image: static site + S3 + console routing
+│       ├── bidas-manual.js        fills both guides with live config
+│       ├── bidas-upload.js        SigV4 signing + multipart, in the browser
+│       └── bidas-upload-ui.js     the upload form on upload.html
+├── proxy/                HAProxy image: routes S3, both consoles, the site
+├── static/               nginx image: serves the site, injects the script
 ├── minio/init.sh         buckets, policies, users, seed, minio.json
 ├── seed/                 mirrored into the buckets on every start
 ├── data/minio/           the object store itself — back this up
