@@ -34,50 +34,41 @@
 
             <div class="col-sm-10" id="contents">
                 <h2>How to Download</h2>
-                <p class="text-muted">For researchers who have been granted access to the repository.
-                    Depositing data instead? See <a href="upload.html">How to Upload</a>.</p>
+                <p class="text-muted">For researchers who have been granted access. Depositing data
+                    instead? See <a href="upload.html">How to Upload</a>.</p>
 
-                <p>Data lives in <a href="https://min.io" target="_blank" rel="noopener">MinIO</a>,
-                    an S3-compatible object store, so any S3 client works &mdash; <code>mc</code>,
-                    the AWS CLI, <code>boto3</code>, Cyberduck, rclone &mdash; as does the
-                    <a class="js-console-link" href="/minio/" target="_blank" rel="noopener">console</a>
-                    in your browser.</p>
+                <p>We recommend <a href="https://rclone.org" target="_blank" rel="noopener">rclone</a>,
+                    a free, widely used command-line tool for Windows, macOS and Linux. It shows
+                    speed and time remaining, downloads in parallel, and resumes if interrupted.
+                    You need the <strong>username and password</strong> issued by KAIST-BISL.</p>
 
-                <div class="alert alert-warning">
-                    <strong>All data here is private.</strong> Every bucket requires credentials;
-                    there are no public download links.
-                </div>
+                <h4>1. Install rclone</h4>
+                <table class="table table-sm table-bordered">
+                    <tbody>
+                        <tr><th style="width:9em">Windows</th><td><code>winget install Rclone.Rclone</code>
+                            <small class="text-muted">&nbsp;in PowerShell, then open a new PowerShell window</small></td></tr>
+                        <tr><th>macOS</th><td><code>brew install rclone</code></td></tr>
+                        <tr><th>Linux</th><td><code>sudo -v ; curl https://rclone.org/install.sh | sudo bash</code></td></tr>
+                        <tr><th>No admin rights<br><small>(e.g. HPC cluster)</small></th><td><code>conda install -c conda-forge rclone</code>
+                            <small class="text-muted">&nbsp;or download it from <a href="https://rclone.org/downloads/" target="_blank" rel="noopener">rclone.org/downloads</a></small></td></tr>
+                    </tbody>
+                </table>
 
-                <h4>What you need</h4>
+                <h4>2. Connect to BIDAS <small class="text-muted">(once)</small></h4>
+                <p class="mb-1">Replace <code>USERNAME</code> and <code>PASSWORD</code> with yours:</p>
+<pre class="mb-1" style="white-space:pre-wrap;word-break:break-all"><code class="js-copy">rclone config create bidas s3 provider Minio endpoint https://bidas.kaist.ac.kr:8080 access_key_id USERNAME secret_access_key PASSWORD</code></pre>
+                <button type="button" class="btn btn-sm btn-outline-primary js-copy-btn mb-3">Copy</button>
+
+                <h4>3. Download</h4>
+<pre><code>rclone lsd bidas:                                        # list the buckets you can access
+rclone ls  bidas:array-collection/assay                  # list files and sizes in a folder
+
+rclone copy bidas:array-collection/assay ./assay -P      # download a folder
+rclone copy bidas:array-collection/assay/region/sample.bam . -P   # download one file</code></pre>
                 <ul>
-                    <li>A <strong>username and password</strong> from KAIST-BISL &mdash; issued per
-                        request. Command-line clients call the same pair an <strong>access key</strong>
-                        and <strong>secret key</strong>.</li>
-                    <li>Enough disk space. Whole-cohort runs are large; check with
-                        <code>mc du</code> first.</li>
+                    <li><code>-P</code> shows progress, speed and time remaining.</li>
+                    <li><strong>Interrupted?</strong> Run the same command again &mdash; files already downloaded are skipped.</li>
                 </ul>
-
-                <div class="row mb-2">
-                    <div class="col-md-6 mb-3">
-                        <div class="method-card">
-                            <h5>Endpoint (S3 API)</h5>
-                            <p class="mb-1"><code class="js-s3-endpoint">&mdash;</code></p>
-                            <small class="text-muted">Path-style addressing. Same address as this
-                                website. If a client objects to that,
-                                <code class="js-s3-endpoint-alt">&mdash;</code> serves the S3 API
-                                on its own.</small>
-                        </div>
-                    </div>
-                    <div class="col-md-6 mb-3">
-                        <div class="method-card">
-                            <h5>Region</h5>
-                            <p class="mb-1"><code class="js-region">&mdash;</code></p>
-                            <small class="text-muted">A formality. The data itself is at KAIST
-                                &mdash; this is just S3&rsquo;s default label, and clients that send
-                                a different region still work.</small>
-                        </div>
-                    </div>
-                </div>
 
                 <h4>Buckets</h4>
                 <table class="table table-sm">
@@ -89,191 +80,23 @@
 
                 <hr>
 
-                <h2 id="mc">1. <code>mc</code> — the MinIO client</h2>
-                <p>The best tool for bulk transfers: it resumes and mirrors.</p>
-
-                <div class="alert alert-warning">
-                    <strong>Watch out: <code>mc</code> is also a file manager.</strong>
-                    <code>apt install mc</code> and <code>brew install mc</code> give you GNU
-                    Midnight Commander, not this. If a blue two-panel browser fills your terminal,
-                    that is what you have &mdash; press <kbd>F10</kbd> to quit and install from the
-                    table below. <code>mc --version</code> tells you which you have: it must say
-                    <code>mc version RELEASE.…</code>
-                </div>
-
-                <h4>Install &mdash; pick your system</h4>
-                <table class="table table-sm table-bordered">
-                    <thead><tr><th>System</th><th>Install</th><th>Command</th></tr></thead>
-                    <tbody>
-                        <tr><td>Linux</td><td>static binary</td><td><code>mc</code></td></tr>
-                        <tr><td>Linux, via MinIO&rsquo;s <code>.deb</code>/<code>.rpm</code></td><td>package</td><td><code>mcli</code></td></tr>
-                        <tr><td>macOS</td><td>Homebrew</td><td><code>mc</code></td></tr>
-                        <tr><td>Windows</td><td><code>.exe</code> download</td><td><code>.\mc.exe</code></td></tr>
-                    </tbody>
-                </table>
-
-                <div class="card mb-3">
-                    <div class="card-header"><strong>Linux</strong></div>
-                    <div class="card-body">
-<pre class="mb-2"><code>curl -fsSLO https://dl.min.io/client/mc/release/linux-amd64/mc
-chmod +x mc &amp;&amp; sudo mv mc /usr/local/bin/
-hash -r &amp;&amp; mc --version        # must print: mc version RELEASE.…</code></pre>
-                        <p class="mb-2"><small class="text-muted">Copy the flags exactly.
-                            <code>-L</code> is not optional: <code>dl.min.io</code> answers with a
-                            <code>302</code> redirect to GitHub, and a plain <code>curl -O</code>
-                            saves the 141-byte redirect page <em>as</em> <code>mc</code>.
-                            <code>-f</code> makes curl fail loudly on an error page instead of
-                            writing it to disk. ARM: use <code>linux-arm64</code>.</small></p>
-                        <div class="alert alert-secondary py-2 mb-2"><small>Already ran it without
-                            <code>-L</code>? You will see
-                            <code>/usr/local/bin/mc: line 1: a: No such file or directory</code>
-                            &mdash; that is your shell trying to run HTML. Remove it with
-                            <code>sudo rm -f /usr/local/bin/mc</code> and repeat the command
-                            above.</small></div>
-                        <p class="mb-0"><small class="text-muted"><code>/usr/local/bin</code> comes
-                            before <code>/usr/bin</code>, so this wins over Midnight
-                            Commander.</small></p>
-                    </div>
-                </div>
-
-                <div class="card mb-3">
-                    <div class="card-header"><strong>Linux</strong> &mdash; MinIO&rsquo;s package
-                        <span class="text-muted">(command becomes <code>mcli</code>)</span></div>
-                    <div class="card-body">
-<pre class="mb-2"><code># Debian/Ubuntu
-curl -fsSLO https://dl.min.io/client/mc/release/linux-amd64/mcli_20250813083541.0.0_amd64.deb
-sudo dpkg -i mcli_20250813083541.0.0_amd64.deb
-
-# RHEL/Rocky
-curl -fsSLO https://dl.min.io/client/mc/release/linux-amd64/mcli-20250813083541.0.0-1.x86_64.rpm
-sudo rpm -i mcli-20250813083541.0.0-1.x86_64.rpm
-
-mcli --version</code></pre>
-                        <p class="mb-0"><small class="text-muted">The release date is part of the
-                            filename, so these URLs pin one build &mdash; newer ones are listed at
-                            <a href="https://github.com/minio/mc/releases" target="_blank" rel="noopener">github.com/minio/mc/releases</a>,
-                            since the <code>dl.min.io</code> directory address is a landing page and
-                            not a file list. MinIO names the binary <code>mcli</code> here to dodge
-                            the clash; type <code>mcli</code> wherever this page says
-                            <code>mc</code>, and nothing else changes.</small></p>
-                    </div>
-                </div>
-
-                <div class="card mb-3">
-                    <div class="card-header"><strong>macOS</strong></div>
-                    <div class="card-body">
-<pre class="mb-2"><code>brew install minio/stable/mc     # the tap prefix matters
-mc --version</code></pre>
-                        <p class="mb-0"><small class="text-muted">Plain <code>brew install mc</code>
-                            installs the file manager instead.</small></p>
-                    </div>
-                </div>
-
-                <div class="card mb-3">
-                    <div class="card-header"><strong>Windows</strong> (PowerShell)</div>
-                    <div class="card-body">
-<pre class="mb-2"><code>Invoke-WebRequest -Uri https://dl.min.io/client/mc/release/windows-amd64/mc.exe -OutFile mc.exe
-.\mc.exe --version</code></pre>
-                        <p class="mb-0"><small class="text-muted">Read <code>mc</code> as
-                            <code>.\mc.exe</code> below, or put it on your <code>PATH</code>.
-                            <code>Invoke-WebRequest</code> follows the redirect by itself; if you
-                            reach for <code>curl.exe</code> instead, it needs the same
-                            <code>-fsSLO</code> as the Linux line.</small></p>
-                    </div>
-                </div>
-                <h4>Register this repository</h4>
-<pre><code class="js-mc-alias">&mdash;</code></pre>
-                <p><small class="text-muted">The alias <code>bidas</code> is stored in
-                    <code>~/.mc/config.json</code>. Do this once. The endpoint is the plain site
-                    address with no path after it &mdash; <code>mc</code> rejects a URL that carries
-                    one, so do not append <code>/minio</code>.</small></p>
-
-                <h4>Browse</h4>
-<pre><code class="js-mc-browse">&mdash;</code></pre>
-
-                <h4>Download</h4>
-<pre><code class="js-mc-download">&mdash;</code></pre>
-                <div class="alert alert-success">
-                    <strong>For anything large, use <code>mc mirror</code> rather than
-                        <code>mc cp</code>.</strong> It compares both sides first and fetches only
-                    what is missing, so an interrupted transfer costs you nothing &mdash; just run
-                    the same command again.
-                </div>
-
-                <h4>Inspect without downloading</h4>
-<pre><code class="js-mc-inspect">&mdash;</code></pre>
-
-                <h4>Share a time-limited link</h4>
-<pre><code class="js-share">&mdash;</code></pre>
-                <p><small class="text-muted">The bucket and paths in these examples come from this
-                    deployment&rsquo;s own configuration, but the file names are illustrative &mdash;
-                    run <code>mc ls</code> to see what is actually there.</small></p>
-
-                <h2>2. AWS CLI</h2>
-<pre><code>aws configure --profile bidas
-#   AWS Access Key ID     : your access key
-#   AWS Secret Access Key : your secret key
-#   Default region name   : <span class="js-region-plain">us-east-1</span>
-#   Default output format : json</code></pre>
-<pre><code class="js-aws-cli">&mdash;</code></pre>
-                <p><small class="text-muted">The endpoint has to be given on every call; alternatively
-                    put <code>endpoint_url</code> under <code>[profile bidas]</code> in
-                    <code>~/.aws/config</code>.</small></p>
-
-                <h2>3. Python (<code>boto3</code>)</h2>
-<pre><code class="js-boto3">&mdash;</code></pre>
-
-
-                <hr>
-
-                <h2>Troubleshooting</h2>
+                <h4>Troubleshooting</h4>
                 <dl>
-                    <dt><code>mc</code> opens a blue file manager</dt>
-                    <dd>That is Midnight Commander, not the MinIO client. <kbd>F10</kbd> quits it;
-                        install the right one from <a href="#mc">section 1</a>. With MinIO&rsquo;s
-                        <code>.deb</code>/<code>.rpm</code>, the command is <code>mcli</code>.</dd>
-
-                    <dt><code>mc: line 1: a: No such file or directory</code>, or
-                        <code>cannot execute binary file</code></dt>
-                    <dd>What you downloaded is an HTML redirect page, not the client &mdash; check
-                        with <code>ls -l</code>, it will be about 141 bytes rather than ~30 MB.
-                        <code>curl -O</code> on its own does not follow the <code>302</code> that
-                        <code>dl.min.io</code> returns, so the shell ends up trying to run
-                        <code>&lt;a href=…&gt;</code>. Remove it
-                        (<code>sudo rm -f /usr/local/bin/mc</code>) and re-run the
-                        <a href="#mc">section 1</a> command with its <code>-fsSLO</code> flags.</dd>
-
-                    <dt><code>Invalid URL … without resource component</code></dt>
-                    <dd>Drop the <code>/minio</code> from the endpoint &mdash; use the bare site
-                        address.</dd>
-
-                    <dt><code>x509: certificate signed by unknown authority</code></dt>
-                    <dd>Your CA store is too old. Run <code>update-ca-certificates</code>
-                        (Debian/Ubuntu) or <code>update-ca-trust</code> (RHEL). Don&rsquo;t use
-                        <code>--insecure</code> &mdash; that sends your secret key unverified.</dd>
-
-                    <dt><code>SignatureDoesNotMatch</code></dt>
-                    <dd>Almost always a clock problem &mdash; S3 signatures expire. Check that your
-                        machine&rsquo;s time is correct (<code>timedatectl</code>, or enable NTP).
-                        Failing that, the secret key was mistyped.</dd>
-
-                    <dt><code>AccessDenied</code></dt>
-                    <dd>Your key is valid but has no rights to that bucket. The read-only account can
-                        list and download; it cannot write. Contact KAIST-BISL if you need more.</dd>
-
-                    <dt><code>NoSuchBucket</code> / empty listing</dt>
-                    <dd>Check the bucket name against the table above, and make sure your client uses
-                        <em>path-style</em> addressing. <code>mc</code> and the AWS CLI do this
-                        automatically against a custom endpoint; some SDKs need
-                        <code>force_path_style=True</code>.</dd>
-
-                    <dt>Transfer keeps dying on a large file</dt>
-                    <dd>Use <code>mc mirror</code> instead of <code>mc cp</code> and just re-run it.</dd>
+                    <dt><code>AccessDenied</code> or <code>SignatureDoesNotMatch</code></dt>
+                    <dd>Check the username and password (run step 2 again to replace them), and that your
+                        computer&rsquo;s clock is correct.</dd>
+                    <dt>Cannot connect, or it times out</dt>
+                    <dd>Your network may block port 8080 (some company and hospital firewalls do). Run step 2
+                        again with <code>https://bidas.kaist.ac.kr</code> instead &mdash; it works everywhere,
+                        but is slower from outside Korea.</dd>
+                    <dt><code>rclone: command not found</code> after installing on Windows</dt>
+                    <dd>Close PowerShell and open a new window.</dd>
                 </dl>
 
-                <h2>Depositing data?</h2>
-                <p>Uploading needs different rights, and bulk transfer has its own pitfalls. That is
-                    covered separately in <a href="upload.html">How to Upload</a>.</p>
+                <p class="text-muted"><small>Other S3 tools (AWS CLI, boto3, Cyberduck) also work: endpoint
+                    <code>https://bidas.kaist.ac.kr:8080</code>, region <code>us-east-1</code>, path-style
+                    addressing. For a few small files you can also use the
+                    <a class="js-console-link" href="/minio/" target="_blank" rel="noopener">web console</a>.</small></p>
             </div>
         </div>
 
@@ -293,6 +116,7 @@ mc --version</code></pre>
     </div>
 
     <script src="js/bidas-manual.js"></script>
+    <script src="js/bidas-copy.js"></script>
 </body>
 
 </html>
