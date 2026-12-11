@@ -34,220 +34,77 @@
 
             <div class="col-sm-10" id="contents">
                 <h2>How to Upload</h2>
-                <p class="text-muted">For data contributors depositing sequencing runs into the
-                    repository. Just fetching data? See <a href="manual.html">How to Download</a>.</p>
+                <p class="text-muted">For data contributors. Just fetching data? See
+                    <a href="manual.html">How to Download</a>.</p>
 
                 <div class="alert alert-warning">
-                    <strong>There is no undo.</strong> A mistaken <code>rm</code> or
-                    <code>--remove</code> is permanent, so read
-                    <a href="#overwriting">Overwriting and deleting</a> first. Don&rsquo;t put the
-                    password in a script either &mdash; mint an
-                    <a href="#accesskeys">access key</a> scoped to one bucket.
+                    <strong>There is no undo.</strong> Uploading needs an account with write access
+                    (ask KAIST-BISL). That account can overwrite files, so double-check the destination
+                    path before you start.
                 </div>
 
-                <div class="row mb-2">
-                    <div class="col-md-6 mb-3">
-                        <div class="method-card">
-                            <h5>Endpoint (S3 API)</h5>
-                            <p class="mb-1"><code class="js-s3-endpoint">&mdash;</code></p>
-                            <small class="text-muted">Path-style addressing. Same address as this
-                                website.</small>
-                        </div>
-                    </div>
-                    <div class="col-md-6 mb-3">
-                        <div class="method-card">
-                            <h5>Repository</h5>
-                            <p class="mb-1"><a class="js-console-link" href="/minio/" target="_blank" rel="noopener">Sign In to Repository</a></p>
-                            <small class="text-muted">Browser upload, bucket creation, access keys.</small>
-                        </div>
-                    </div>
-                </div>
+                <p>Use <a href="https://rclone.org" target="_blank" rel="noopener">rclone</a> &mdash; the
+                    same tool as for downloading. It uploads in parallel, shows speed and time remaining,
+                    verifies every file, and resumes if interrupted.</p>
 
-                <hr>
+                <h4>1. Install rclone and connect</h4>
+                <p class="mb-1">Follow steps 1&ndash;2 of <a href="manual.html">How to Download</a>, using
+                    your upload username and password. Then run this once, so uploads use many
+                    connections in parallel:</p>
+<pre class="mb-1"><code class="js-copy">rclone config update bidas upload_concurrency 32 no_check_bucket true</code></pre>
+                <button type="button" class="btn btn-sm btn-outline-primary js-copy-btn mb-3">Copy</button>
 
-                <h2>Which method to use</h2>
-                <table class="table table-sm">
-                    <thead><tr><th>Situation</th><th>Use</th></tr></thead>
-                    <tbody>
-                        <tr><td>A handful of small files, one time</td><td>The console, in your browser</td></tr>
-                        <tr><td>A sequencing run, a cohort, anything over a few GB</td><td><code>mc mirror</code></td></tr>
-                        <tr><td>From a pipeline or a scheduled job</td><td><code>mc</code> or <code>boto3</code> with a dedicated access key</td></tr>
-                    </tbody>
-                </table>
-                <div class="alert alert-warning">
-                    <strong>Do not use the browser for large uploads.</strong> A dropped connection
-                    restarts the whole transfer, and browsers handle multi-hour uploads of
-                    multi-gigabyte files badly. Use <code>mc mirror</code>, which resumes.
-                </div>
+                <h4>2. Upload</h4>
+<pre><code># upload a folder (here: one sequencing run) into the repository
+rclone copy ./run01 bidas:neuropathology-consortium/assay/region/run01 -P --transfers 16
 
-                <h2 id="mc">1. <code>mc</code> — for anything substantial</h2>
-
-                <div class="alert alert-warning">
-                    <strong>Watch out: <code>mc</code> is also a file manager.</strong>
-                    <code>apt install mc</code> and <code>brew install mc</code> give you GNU
-                    Midnight Commander, not this. If a blue two-panel browser fills your terminal,
-                    that is what you have &mdash; press <kbd>F10</kbd> to quit.
-                    <code>mc --version</code> must say <code>mc version RELEASE.…</code>
-                </div>
-
-                <h4>Install &mdash; pick your system</h4>
-                <table class="table table-sm table-bordered">
-                    <thead><tr><th>System</th><th>Install</th><th>Command</th></tr></thead>
-                    <tbody>
-                        <tr>
-                            <td>Linux</td>
-<td><pre class="mb-0"><code>curl -fsSLO https://dl.min.io/client/mc/release/linux-amd64/mc
-chmod +x mc &amp;&amp; sudo mv mc /usr/local/bin/
-hash -r</code></pre>
-                                <small class="text-muted"><code>-L</code> is required &mdash;
-                                    <code>dl.min.io</code> redirects, and a plain
-                                    <code>curl -O</code> saves the redirect page as
-                                    <code>mc</code></small></td>
-                            <td><code>mc</code></td>
-                        </tr>
-                        <tr>
-                            <td>Linux, via MinIO&rsquo;s <code>.deb</code>/<code>.rpm</code></td>
-                            <td>see <a href="manual.html#mc">How to Download</a></td>
-                            <td><code>mcli</code></td>
-                        </tr>
-                        <tr>
-                            <td>macOS</td>
-<td><pre class="mb-0"><code>brew install minio/stable/mc</code></pre>
-                                <small class="text-muted">the tap prefix matters</small></td>
-                            <td><code>mc</code></td>
-                        </tr>
-                        <tr>
-                            <td>Windows</td>
-<td><pre class="mb-0"><code>Invoke-WebRequest -Uri https://dl.min.io/client/mc/release/windows-amd64/mc.exe -OutFile mc.exe</code></pre></td>
-                            <td><code>.\mc.exe</code></td>
-                        </tr>
-                    </tbody>
-                </table>
-                <p><small class="text-muted">Whichever name the last column gives you, type it
-                    wherever this page says <code>mc</code>. Per-OS detail is on
-                    <a href="manual.html#mc">How to Download</a>.</small></p>
-                <h4>Register this repository</h4>
-<pre><code class="js-mc-alias">&mdash;</code></pre>
-                <p><small class="text-muted">The endpoint is the plain site address with nothing
-                    after it. <code>mc</code> refuses a URL with a path, so do not append
-                    <code>/minio</code> &mdash; that address is the browser console only.</small></p>
-
-                <h4>Upload</h4>
-<pre><code class="js-mc-upload">&mdash;</code></pre>
-
-                <div class="alert alert-success">
-                    <strong>Use <code>mc mirror</code>, not <code>mc cp</code>, for bulk transfers.</strong>
-                    It compares both sides first and only sends what is missing or changed, so an
-                    interrupted transfer costs you nothing &mdash; just run the same command again.
-                </div>
-
-                <h4>Watch it go</h4>
-<pre><code class="js-mc-watch">&mdash;</code></pre>
-
-                <h4>Check it arrived</h4>
-<pre><code class="js-mc-verify">&mdash;</code></pre>
-                <p><small class="text-muted"><code>mc</code> verifies each part's checksum during
-                    transfer, so a successful <code>mirror</code> already means the bytes match. The
-                    ETag of a multipart upload is <em>not</em> a plain MD5, so do not compare it
-                    against <code>md5sum</code> output.</small></p>
-
-                <h2>2. Python (<code>boto3</code>)</h2>
-                <p>For pipelines. <code>upload_file</code> does multipart and retries on its own.</p>
-<pre><code class="js-boto3-upload">&mdash;</code></pre>
-
-                <hr>
-
-                <h2>How to organise what you upload</h2>
-                <p>The repository follows one bucket per collection, one prefix per assay and brain
-                    region:</p>
-                <table class="table table-sm layout-table">
-                    <thead><tr><th>Level</th><th>Example</th></tr></thead>
-                    <tbody>
-                        <tr><td>Bucket &mdash; the collection</td><td><code>neuropathology-consortium</code></td></tr>
-                        <tr><td>Prefix &mdash; assay</td><td><code>assay/</code></td></tr>
-                        <tr><td>Prefix &mdash; brain region</td><td><code>assay/region/</code></td></tr>
-                        <tr><td>Objects</td><td><code>assay/region/example.fastq.gz</code></td></tr>
-                    </tbody>
-                </table>
-                <p>A few things worth getting right the first time, because renaming objects in S3
-                    means copying them again:</p>
+# then confirm every file arrived intact
+rclone check ./run01 bidas:neuropathology-consortium/assay/region/run01 --one-way</code></pre>
                 <ul>
-                    <li>Lower case, hyphens rather than spaces or underscores in bucket and prefix
-                        names. Bucket names must be 3&ndash;63 characters, and may not contain
-                        underscores or upper case at all.</li>
-                    <li>Keep the sample identifier at the start of the file name, so a plain
-                        alphabetical listing groups a sample's files together.</li>
-                    <li>Upload a <code>MANIFEST</code> next to the data &mdash; sample ID, file name,
-                        size, checksum, read length, library prep. Nothing else records it.</li>
-                    <li>Do not create a placeholder object just to make a folder appear. S3 has no
-                        directories; a prefix exists exactly as long as an object uses it.</li>
+                    <li><code>-P</code> shows progress, speed and time remaining.</li>
+                    <li><strong>Interrupted?</strong> Run the same command again &mdash; only what is
+                        missing is sent.</li>
+                    <li><code>rclone check</code> should end with <code>0 differences found</code>.</li>
+                    <li>Always use <code>copy</code>. <strong>Do not use <code>sync</code></strong>:
+                        it deletes files on the server that are not in your local folder.</li>
+                    <li>Uploading from abroad is slower than downloading (a few MB/s);
+                        large uploads can take a few hours.</li>
                 </ul>
 
-                <h2 id="overwriting">Overwriting and deleting</h2>
-                <p>This account can overwrite and delete anything, and there is no undo &mdash;
-                    versioning is off. <code>mc mirror</code> without flags never deletes, which is
-                    the safe default. Two flags change that, so know what they do before typing
-                    them:</p>
-<pre><code class="js-mc-danger">&mdash;</code></pre>
-                <p>Enable versioning on a bucket if you want deletions to be recoverable &mdash;
-                    in the console under the bucket's settings, or
-                    <code>mc version enable bidas/&lt;bucket&gt;</code>. Do it before the first
-                    upload; it does not apply retroactively.</p>
+                <h4>Where to put things</h4>
+                <p class="mb-1">One bucket per collection, then <code>assay/region/</code>:</p>
+<pre><code>neuropathology-consortium/assay/region/sample01.fastq.gz</code></pre>
+                <ul>
+                    <li>Lower case and hyphens; no spaces. Renaming later means uploading again.</li>
+                    <li>Start file names with the sample ID, and add a <code>MANIFEST</code> file
+                        (sample, file, size, checksum, read length, library prep) next to the data.</li>
+                </ul>
 
-                <h2 id="accesskeys">Access keys for pipelines</h2>
-                <p>Never put the administrator password in a script or a job definition. Mint a
-                    separate key pair instead, in the console under <em>Access Keys</em> &rarr;
-                    <em>Create access key</em>, or:</p>
-<pre><code class="js-mc-accesskey">&mdash;</code></pre>
-                <p>The key can be revoked on its own without touching the account, and shows up
-                    separately in the audit trail.</p>
-                <p>By default it inherits the account's rights &mdash; for the administrator, that is
-                    everything. Narrow it so a stray job cannot delete another cohort or manage
-                    users. <code>--policy</code> takes the <em>path to a JSON file</em>, not a policy
-                    name:</p>
-<pre><code class="js-scoped-policy">&mdash;</code></pre>
-<pre><code class="js-scoped-key">&mdash;</code></pre>
-                <p>The result is a key that can read and write that one bucket and nothing else.</p>
+                <h4>Buckets</h4>
+                <table class="table table-sm">
+                    <thead><tr><th>Bucket</th><th>Access</th></tr></thead>
+                    <tbody class="js-bucket-rows">
+                        <tr><td colspan="2" class="text-muted">Loading&hellip;</td></tr>
+                    </tbody>
+                </table>
 
-                <h2>Troubleshooting</h2>
+                <hr>
+
+                <h4>Troubleshooting</h4>
                 <dl>
-                    <dt><code>mc</code> opens a blue file manager</dt>
-                    <dd>That is Midnight Commander, not the MinIO client. <kbd>F10</kbd> quits it;
-                        install the right one from <a href="#mc">section 1</a>. With MinIO&rsquo;s
-                        <code>.deb</code>/<code>.rpm</code>, the command is <code>mcli</code>.</dd>
-
-                    <dt><code>mc: line 1: a: No such file or directory</code></dt>
-                    <dd>The download was a 141-byte HTML redirect page rather than the client:
-                        <code>curl</code> needs <code>-L</code> to follow <code>dl.min.io</code>'s
-                        redirect. Delete it (<code>sudo rm -f /usr/local/bin/mc</code>) and re-run
-                        the install line above with its flags intact.</dd>
-
-                    <dt><code>Invalid URL … without resource component</code></dt>
-                    <dd>Drop the <code>/minio</code> from the endpoint &mdash; use the bare site
-                        address.</dd>
-
                     <dt><code>AccessDenied</code> on upload, but downloads work</dt>
-                    <dd>You are signed in with a read-only account. Uploading needs the administrator
-                        account, or a key scoped to the <code>bidas-upload</code> policy.</dd>
-
+                    <dd>Your account is read-only. Ask KAIST-BISL for upload access.</dd>
                     <dt><code>SignatureDoesNotMatch</code></dt>
-                    <dd>Nearly always a clock problem &mdash; S3 signatures expire. Check your machine's
-                        time (<code>timedatectl</code>, or turn on NTP). Otherwise the secret key is
-                        mistyped.</dd>
-
-                    <dt>Transfer dies part-way through a large file</dt>
-                    <dd>Re-run the same <code>mc mirror</code> command. It picks up what is missing.
-                        If it dies repeatedly at the same point, lower the concurrency:
-                        <code>mc mirror --limit-upload 100MiB …</code>.</dd>
-
-                    <dt>Interrupted uploads taking up space</dt>
-                    <dd>Abandoned multipart uploads linger. List them with
-                        <code>mc ls --incomplete bidas/&lt;bucket&gt;/</code> and clear them with
-                        <code>mc rm --incomplete --recursive --force bidas/&lt;bucket&gt;/</code>.</dd>
-
+                    <dd>Check the password (re-run step 2 of the download guide) and that your computer&rsquo;s clock is correct.</dd>
+                    <dt>Cannot connect, or it times out</dt>
+                    <dd>Your network may block port 8080; see <a href="manual.html">How to Download</a>.</dd>
                     <dt><code>InvalidBucketName</code></dt>
-                    <dd>No upper case, no underscores, 3&ndash;63 characters.</dd>
+                    <dd>Bucket names: lower case, no underscores, 3&ndash;63 characters.</dd>
                 </dl>
+
+                <p class="text-muted"><small>For a few small files you can also use the
+                    <a class="js-console-link" href="/minio/" target="_blank" rel="noopener">web console</a>.
+                    Pipelines should use a separate access key limited to one bucket &mdash; ask KAIST-BISL.</small></p>
             </div>
         </div>
 
@@ -267,6 +124,7 @@ hash -r</code></pre>
     </div>
 
     <script src="js/bidas-manual.js"></script>
+    <script src="js/bidas-copy.js"></script>
 </body>
 
 </html>
