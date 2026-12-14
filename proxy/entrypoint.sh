@@ -11,6 +11,14 @@ PUBLIC_BUCKETS="${BIDAS_PUBLIC_BUCKETS:-}"
 ADMIN_PATH="${BIDAS_ADMIN_PATH:-/admin/}"
 ADMIN_PATH="/$(echo "$ADMIN_PATH" | sed 's#^/*##; s#/*$##')"
 
+# The BIDAS access manager: the folder-permission screens that replace hand
+# editing policy JSON in the generic console. Off unless BIDAS_MANAGE=true,
+# because HAProxy resolves a backend's address when it parses the config and
+# would refuse to start if the container were not there.
+MANAGE="${BIDAS_MANAGE:-false}"
+MANAGE_PATH="${BIDAS_MANAGE_PATH:-/manage/}"
+MANAGE_PATH="/$(echo "$MANAGE_PATH" | sed 's#^/*##; s#/*$##')"
+
 # Networks allowed to reach the admin GUI. Everything else gets 403.
 #
 # The check is on X-Forwarded-For, not on src: behind the reverse proxy every
@@ -112,6 +120,7 @@ frontend front
     acl admin_area path ${ADMIN_PATH}
     acl admin_area path_beg ${ADMIN_PATH}/
     acl admin_has_xff req.hdr(X-Forwarded-For) -m found
+MANAGE_ACL_PLACEHOLDER
     acl admin_xff_ok  req.hdr_ip(X-Forwarded-For,-1) ${ADMIN_ALLOW}
     acl admin_src_ok  src ${ADMIN_ALLOW}
     capture request header X-Forwarded-For len 60
@@ -133,6 +142,7 @@ cat >> "$CFG" <<'EOF'
 
     http-request redirect location /minio/ code 301 if is_console
     http-request redirect location ADMIN_PATH_PLACEHOLDER/ code 301 if is_admin
+MANAGE_REDIRECT_PLACEHOLDER
 EOF
 
 [ -n "$RULES" ] && echo "$RULES" >> "$CFG"
@@ -147,6 +157,7 @@ EOF
 cat >> "$CFG" <<EOF
     use_backend console if is_console_sub
     use_backend admin   if is_admin_sub
+MANAGE_ROUTE_PLACEHOLDER
     default_backend static
 
 # ══ Plain S3 API root - a signature-detection-free fallback ═════════════
@@ -184,7 +195,52 @@ backend admin
 
 backend static
     server web static:8080 maxconn 512
+MANAGE_BACKEND_PLACEHOLDER
 EOF
+
+# The access manager's lines go in only when it is switched on; otherwise the
+# placeholders are removed, leaving the config exactly as it was before.
+# Asking for the route is not enough: HAProxy resolves a backend address when
+# it parses its config, so a route to a container that was never started would
+# stop the whole proxy - and with it the website and the S3 API. Check first
+# and say so loudly rather than refusing to boot.
+if [ "$MANAGE" = "true" ] && ! getent hosts manage >/dev/null 2>&1; then
+    echo "[bidas-proxy] WARNING: BIDAS_MANAGE=true but the 'manage' container"
+    echo "[bidas-proxy]          is not reachable - is COMPOSE_PROFILES=manage set?"
+    echo "[bidas-proxy]          Carrying on without ${MANAGE_PATH}/."
+    MANAGE=unreachable
+fi
+
+if [ "$MANAGE" = "true" ]; then
+    MANAGE_ACL="    acl is_manage path ${MANAGE_PATH}
+    acl is_manage_sub path_beg ${MANAGE_PATH}/
+    acl admin_area path ${MANAGE_PATH}
+    acl admin_area path_beg ${MANAGE_PATH}/"
+    MANAGE_REDIRECT="    http-request redirect location ${MANAGE_PATH}/ code 301 if is_manage"
+    MANAGE_ROUTE="    use_backend manage  if is_manage_sub"
+    MANAGE_BACKEND="
+backend manage
+    # Stripped here for the same reason as the console and admin backends: an
+    # ACL is evaluated where it is used, so rewriting the path any earlier
+    # would stop the ACL that selects this backend from matching. The app is
+    # told its public prefix through ADMIN_BASE_PATH, so the links it writes
+    # keep the prefix even though its own routes sit at the root.
+    http-request set-path %[path,regsub(^${MANAGE_PATH}/?,/)]
+    server manage manage:9500 maxconn 64"
+    echo "[bidas-proxy] access manager at ${MANAGE_PATH}/"
+else
+    MANAGE_ACL=""; MANAGE_REDIRECT=""; MANAGE_ROUTE=""; MANAGE_BACKEND=""
+    echo "[bidas-proxy] access manager disabled (set BIDAS_MANAGE=true and COMPOSE_PROFILES=manage)"
+fi
+
+# awk, not sed: these values are multi-line, which sed cannot substitute.
+for ph in MANAGE_ACL MANAGE_REDIRECT MANAGE_ROUTE MANAGE_BACKEND; do
+    eval "value=\$$ph"
+    awk -v ph="${ph}_PLACEHOLDER" -v val="$value" '
+        $0 == ph { if (val != "") print val; next }
+        { print }
+    ' "$CFG" > "$CFG.tmp" && mv "$CFG.tmp" "$CFG"
+done
 
 sed -i "s#ADMIN_PATH_PLACEHOLDER#${ADMIN_PATH}#g" "$CFG"
 

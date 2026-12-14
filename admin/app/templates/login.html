@@ -1,0 +1,17 @@
+{% extends "base.html" %}
+{% block title %}로그인{% endblock %}
+{% block body %}
+<h1>로그인</h1>
+<p class="lede">MinIO 관리자 계정으로 로그인합니다. 이 도구는 비밀번호를 저장하지 않고, 로그아웃하거나 서버가 재시작되면 지워집니다.</p>
+<div class="card"><div class="body">
+  {% if error %}<div class="flash bad">{{ error }}</div>{% endif %}
+  <form method="post" action="{{ base }}/login">
+    <label class="field"><span>접근 키 (사용자 이름)</span>
+      <input type="text" name="access_key" autocomplete="username" autofocus required></label>
+    <label class="field"><span>비밀번호</span>
+      <input type="password" name="secret_key" autocomplete="current-password" required></label>
+    <div class="actions"><button class="btn primary" type="submit">로그인</button>
+      <span class="muted">{{ endpoint }}</span></div>
+  </form>
+</div></div>
+{% endblock %}

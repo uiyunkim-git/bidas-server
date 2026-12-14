@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{% block title %}접근 관리{% endblock %} · {{ site_name }}</title>
+<link rel="stylesheet" href="{{ base }}/static/app.css">
+</head>
+<body>
+<div class="shell">
+  <aside class="side">
+    <div class="brand">{{ site_name }}<span>접근 관리</span></div>
+    {% if session %}
+    <nav>
+      <a href="{{ base }}/people" {% if nav == 'people' %}aria-current="page"{% endif %}>사람과 그룹</a>
+      <a href="{{ base }}/usage" {% if nav == 'usage' %}aria-current="page"{% endif %}>사용량</a>
+      <a href="{{ base }}/advanced" {% if nav == 'advanced' %}aria-current="page"{% endif %}>고급</a>
+    </nav>
+    <footer>
+      <div class="who">{{ session.access_key }}<br>{{ session.endpoint }}</div>
+      <form method="post" action="{{ base }}/logout">
+        <button class="btn small" type="submit">로그아웃</button>
+      </form>
+    </footer>
+    {% endif %}
+  </aside>
+  <main class="main">
+    <div class="wrap">
+      {% if flash %}<div class="flash {{ 'bad' if '못' in flash else '' }}">{{ flash }}</div>{% endif %}
+      {% block body %}{% endblock %}
+    </div>
+  </main>
+</div>
+<script src="{{ base }}/static/app.js"></script>
+</body>
+</html>

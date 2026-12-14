@@ -1,0 +1,48 @@
+{% extends "base.html" %}
+{% set nav = 'people' %}
+{% block title %}사람과 그룹{% endblock %}
+{% block body %}
+<h1>사람과 그룹</h1>
+<p class="lede">이름을 누르면 버킷·폴더별로 읽기/쓰기를 정할 수 있습니다.</p>
+
+<div class="tabs">
+  <a href="{{ base }}/people?tab=users" {% if tab != 'groups' %}aria-current="page"{% endif %}>사용자 {{ users|length }}</a>
+  <a href="{{ base }}/people?tab=groups" {% if tab == 'groups' %}aria-current="page"{% endif %}>그룹 {{ groups|length }}</a>
+</div>
+
+{% if tab == 'groups' %}
+<div class="card">
+  <header>그룹<a class="btn small" href="{{ base }}/people/new?kind=group">그룹 만들기</a></header>
+  <table>
+    <tr><th>이름</th><th>구성원</th><th>접근 범위</th></tr>
+    {% for g in groups %}
+    <tr>
+      <td><a href="{{ base }}/people/group/{{ quote(g.name) }}">{{ g.name }}</a></td>
+      <td class="muted">{{ g.members|length }}명</td>
+      <td class="muted">{{ summaries[('group', g.name)] }}</td>
+    </tr>
+    {% else %}
+    <tr><td colspan="3" class="muted">아직 그룹이 없습니다. 같은 권한을 여러 명에게 줄 때 쓰면 한 번만 정하면 됩니다.</td></tr>
+    {% endfor %}
+  </table>
+</div>
+{% else %}
+<div class="card">
+  <header>사용자<a class="btn small" href="{{ base }}/people/new?kind=user">사용자 만들기</a></header>
+  <table>
+    <tr><th>이름</th><th>그룹</th><th>접근 범위</th><th></th></tr>
+    {% for u in users %}
+    <tr>
+      <td><a href="{{ base }}/people/user/{{ quote(u.name) }}">{{ u.name }}</a>
+        {% if not u.enabled %}<span class="pill off">잠김</span>{% endif %}</td>
+      <td class="muted">{{ u.groups|join(', ') or '—' }}</td>
+      <td class="muted">{{ summaries[('user', u.name)] }}</td>
+      <td class="right">{% if u.other_policies %}<span class="pill off" title="{{ u.other_policies|join(', ') }}">직접 만든 정책</span>{% endif %}</td>
+    </tr>
+    {% else %}
+    <tr><td colspan="4" class="muted">사용자가 없습니다.</td></tr>
+    {% endfor %}
+  </table>
+</div>
+{% endif %}
+{% endblock %}

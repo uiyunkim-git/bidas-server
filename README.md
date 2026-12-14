@@ -105,6 +105,7 @@ is the community fork that kept them, and it runs as its own container here.
 
 | Path | What it is |
 | --- | --- |
+| `/manage/` | **the access manager** — folder-level permissions, see below. Off unless `BIDAS_MANAGE=true` |
 | `/admin/` | users, groups, policies, access keys, settings, monitoring |
 | `/minio/` | MinIO's built-in console — object browser only |
 
@@ -135,6 +136,31 @@ port still gets in.
 > internet off the login form; it does nothing about anyone already inside
 > `143.248.0.0/16`. If the upstream proxy can also demand credentials on this
 > path, that is worth doing on top.
+
+### The access manager at `/manage/`
+
+The console can only express a permission as a policy document, and a policy
+document has no idea what a folder is. Written by hand that goes wrong in two
+ways, both of which were sitting in this deployment: an unconditioned
+`s3:ListBucket` next to a single-folder `GetObject`, so the holder could list
+every file name in the bucket; and a resource ARN missing its `*`, so the grant
+covered nothing at all.
+
+`/manage/` is a small app that generates the document instead. Pick a person,
+tick folders as 없음 / 읽기 / 읽기+쓰기, see what will change, save. It reads
+the policies back on every page, so the grid always shows what MinIO is really
+enforcing, and it leaves any policy it did not write alone.
+
+It is **off by default**. Turn it on with `BIDAS_MANAGE=true` in `.env`, which
+starts the `manage` service and adds the route — HAProxy resolves a backend
+address when it parses its config, so the route cannot exist without the
+container. It inherits `BIDAS_ADMIN_ALLOW`, the same network restriction as
+`/admin/`.
+
+Operators sign in with their own MinIO administrator account; the app stores no
+credentials. Full notes, including the three MinIO behaviours the policy
+generator has to work around, are in [`admin/README.md`](admin/README.md), and
+the test stack that exercises it is in [`test/README.md`](test/README.md).
 
 ### What your proxy must forward
 
@@ -438,6 +464,16 @@ mc anonymous set none bidas/public                   # close it again
 ./scripts/install-mc.sh     # refuses anything that is not MinIO's client
 ```
 
+> **This is currently broken.** `dl.min.io` answers **410 Gone** for the client
+> binary (checked 2026-12-14), so the script has nothing to download. Until
+> there is a replacement URL, take the client out of the server image, which
+> ships it:
+>
+> ```bash
+> docker run --rm --entrypoint cat minio/minio:latest /usr/bin/mc > scripts/mc
+> chmod +x scripts/mc && ./scripts/mc --version
+> ```
+
 `./scripts/mc.sh <args>` runs it against this deployment with the admin alias
 already configured — no `sudo`, no Docker:
 
@@ -487,6 +523,8 @@ S3 API — see *One origin for the website and the S3 API*.
 │   └── js/
 │       ├── bidas-integration.js   injected into every page; groups the menu
 │       └── bidas-manual.js        fills both guides with live config
+├── admin/                the access manager at /manage/ (FastAPI; see its README)
+├── test/                 throwaway stack + permission tests + screenshots
 ├── proxy/                HAProxy image: routes S3, both consoles, the site
 ├── static/               nginx image: serves the site, injects the script
 ├── minio/init.sh         buckets, policies, users, seed, minio.json

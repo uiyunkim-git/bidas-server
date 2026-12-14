@@ -1,0 +1,590 @@
+"""Does the access manager actually grant what its screens say?
+
+Every case sets permissions the way an operator would -- by posting the real
+form to the real app -- and then checks what mc, rclone and boto3 are allowed
+to do with them. Nothing here reads the policy module: if the generated policy
+and the grid ever disagree, these tests are what notices.
+"""
+
+from __future__ import annotations
+
+import base64
+import json
+import os
+import re
+import subprocess
+import sys
+import time
+from dataclasses import dataclass, field
+
+import boto3
+import requests
+from botocore.client import Config
+from botocore.exceptions import BotoCoreError, ClientError
+
+MANAGE = os.environ.get("MANAGE_URL", "http://proxy/manage")
+S3 = os.environ.get("S3_URL", "http://minio:9000")
+ADMIN_USER = os.environ["MINIO_ROOT_USER"]
+ADMIN_PASS = os.environ["MINIO_ROOT_PASSWORD"]
+PW = "test-password-123456"
+
+NEURO = "neuropathology-consortium"
+ARRAY = "array-collection"
+
+RED, GREEN, GREY, OFF = "\033[31m", "\033[32m", "\033[90m", "\033[0m"
+
+
+# ── driving the web app ──────────────────────────────────────────────────
+class Manager:
+    def __init__(self) -> None:
+        self.http = requests.Session()
+        r = self.http.post(
+            f"{MANAGE}/login",
+            data={"access_key": ADMIN_USER, "secret_key": ADMIN_PASS},
+            allow_redirects=False,
+            timeout=30,
+        )
+        assert r.status_code == 303, f"login failed: {r.status_code} {r.text[:300]}"
+
+    def csrf(self, kind: str, name: str) -> str:
+        html = self.http.get(f"{MANAGE}/people/{kind}/{name}", timeout=30).text
+        m = re.search(r'name="csrf" value="([^"]+)"', html)
+        assert m, "no csrf token on the page"
+        return m.group(1)
+
+    def rows(self, kind: str, name: str, bucket: str, prefix: str = "") -> dict[str, str]:
+        """{path: form field name} for one level of folders, from the app itself."""
+        html = self.http.get(
+            f"{MANAGE}/tree/{kind}/{name}",
+            params={"bucket": bucket, "prefix": prefix},
+            timeout=30,
+        ).text
+        out = {}
+        for block in re.split(r"(?=<tr )", html):
+            path = re.search(r'data-path="([^"]*)"', block)
+            fld = re.search(r'name="(g:[^"]+)"', block)
+            if path and fld:
+                out[path.group(1)] = fld.group(1)
+        return out
+
+    def field_for(self, kind: str, name: str, bucket: str, prefix: str) -> str:
+        """Ask the app what it calls this row, rather than guessing."""
+        if prefix == "":
+            raw = json.dumps([bucket, ""], ensure_ascii=False).encode()
+            return "g:" + base64.urlsafe_b64encode(raw).decode().rstrip("=")
+        parent = "/".join(prefix.rstrip("/").split("/")[:-1])
+        parent = parent + "/" if parent else ""
+        rows = self.rows(kind, name, bucket, parent)
+        key = f"{bucket}/{prefix}"
+        assert key in rows, f"{key} not offered by the app (saw {sorted(rows)})"
+        return rows[key]
+
+    def set_grants(
+        self,
+        kind: str,
+        name: str,
+        grants: dict[tuple[str, str], str],
+        browse: set[str] | None = None,
+    ) -> None:
+        data = [("csrf", self.csrf(kind, name))]
+        for (bucket, prefix), level in grants.items():
+            data.append((self.field_for(kind, name, bucket, prefix), level))
+        for bucket in browse or set():
+            data.append(("b:" + base64.urlsafe_b64encode(bucket.encode()).decode().rstrip("="), "1"))
+        r = self.http.post(
+            f"{MANAGE}/people/{kind}/{name}/access",
+            data=data,
+            allow_redirects=False,
+            timeout=60,
+        )
+        assert r.status_code == 303, f"save failed: {r.status_code} {r.text[:400]}"
+
+    def preview(self, kind: str, name: str, grants: dict[tuple[str, str], str]) -> str:
+        data = [("csrf", self.csrf(kind, name))]
+        for (bucket, prefix), level in grants.items():
+            data.append((self.field_for(kind, name, bucket, prefix), level))
+        return self.http.post(
+            f"{MANAGE}/people/{kind}/{name}/preview", data=data, timeout=60
+        ).text
+
+    def new_user(self, name: str, password: str = PW) -> None:
+        html = self.http.get(f"{MANAGE}/people/new", timeout=30).text
+        token = re.search(r'name="csrf" value="([^"]+)"', html).group(1)
+        self.http.post(
+            f"{MANAGE}/people/new",
+            data={"csrf": token, "kind": "user", "name": name, "password": password},
+            timeout=30,
+        )
+
+    def new_group(self, name: str, members: list[str]) -> None:
+        html = self.http.get(f"{MANAGE}/people/new?kind=group", timeout=30).text
+        token = re.search(r'name="csrf" value="([^"]+)"', html).group(1)
+        self.http.post(
+            f"{MANAGE}/people/new",
+            data=[("csrf", token), ("kind", "group"), ("name", name)]
+            + [("members", m) for m in members],
+            timeout=30,
+        )
+
+    def new_key(self, user: str, label: str) -> tuple[str, str]:
+        html = self.http.post(
+            f"{MANAGE}/people/user/{user}/keys",
+            data={"csrf": self.csrf("user", user), "label": label},
+            timeout=30,
+        ).text
+        codes = re.findall(r"<code>([^<]+)</code>", html)
+        return codes[0].strip(), codes[1].strip()
+
+    def set_status(self, user: str, enable: bool) -> None:
+        self.http.post(
+            f"{MANAGE}/people/user/{user}/status",
+            data={"csrf": self.csrf("user", user), "enable": "1" if enable else "0"},
+            timeout=30,
+        )
+
+    def reach(self, kind: str, name: str) -> str:
+        return self.http.get(f"{MANAGE}/people/{kind}/{name}?tab=reach", timeout=30).text
+
+
+# ── the three clients ────────────────────────────────────────────────────
+@dataclass
+class Who:
+    access_key: str
+    secret_key: str
+
+
+def _run(cmd: list[str], env_extra: dict | None = None) -> bool:
+    env = {**os.environ, **(env_extra or {})}
+    p = subprocess.run(cmd, capture_output=True, env=env, timeout=120)
+    return p.returncode == 0
+
+
+class Mc:
+    name = "mc"
+
+    def __init__(self, who: Who) -> None:
+        self.cfg = f"/tmp/mc-{who.access_key}"
+        self.who = who
+        # `alias set` checks the credentials, so a locked account cannot even
+        # register one. That is a refusal, not a harness failure.
+        self.registered = subprocess.run(
+            ["mc", "--config-dir", self.cfg, "alias", "set", "t", S3,
+             who.access_key, who.secret_key],
+            capture_output=True, timeout=60,
+        ).returncode == 0
+
+    def _mc(self, *args: str) -> bool:
+        if not self.registered:
+            return False
+        return _run(["mc", "--config-dir", self.cfg, *args])
+
+    def list_buckets(self) -> set[str]:
+        if not self.registered:
+            return set()
+        p = subprocess.run(
+            ["mc", "--config-dir", self.cfg, "ls", "--json", "t"],
+            capture_output=True, text=True, timeout=60,
+        )
+        out = set()
+        for line in p.stdout.splitlines():
+            try:
+                out.add(json.loads(line)["key"].rstrip("/"))
+            except Exception:
+                pass
+        return out
+
+    def list_root(self, b): return self._mc("ls", f"t/{b}")
+    def list_folder(self, b, p): return self._mc("ls", f"t/{b}/{p}")
+    def list_recursive(self, b, p): return self._mc("ls", "--recursive", f"t/{b}/{p}")
+    def get(self, b, k): return self._mc("cat", f"t/{b}/{k}")
+    def put(self, b, k): return self._mc("cp", "--quiet", "/tmp/payload", f"t/{b}/{k}")
+    def delete(self, b, k): return self._mc("rm", f"t/{b}/{k}")
+    def big_put(self, b, k): return self._mc("cp", "--quiet", "/tmp/big", f"t/{b}/{k}")
+
+
+class Rclone:
+    name = "rclone"
+
+    def __init__(self, who: Who) -> None:
+        # Defined through the environment rather than a connection string:
+        # rclone splits a connection string on ":", which mangles an endpoint
+        # like http://minio:9000.
+        self.remote = "t:"
+        self.env = {
+            "RCLONE_CONFIG_T_TYPE": "s3",
+            "RCLONE_CONFIG_T_PROVIDER": "Minio",
+            "RCLONE_CONFIG_T_ENV_AUTH": "false",
+            "RCLONE_CONFIG_T_ACCESS_KEY_ID": who.access_key,
+            "RCLONE_CONFIG_T_SECRET_ACCESS_KEY": who.secret_key,
+            "RCLONE_CONFIG_T_ENDPOINT": S3,
+            "RCLONE_CONFIG_T_REGION": "us-east-1",
+            # What /upload.html already tells contributors to set. Without it
+            # rclone calls CreateBucket before every upload and is refused,
+            # because a folder grant deliberately carries no s3:CreateBucket.
+            "RCLONE_CONFIG_T_NO_CHECK_BUCKET": "true",
+        }
+
+    def env_without_no_check_bucket(self) -> dict:
+        return {k: v for k, v in self.env.items() if "NO_CHECK_BUCKET" not in k}
+
+    def put_naive(self, b, k) -> bool:
+        """rclone as somebody would configure it straight from rclone.org."""
+        return _run(
+            ["rclone", "--low-level-retries", "1", "--retries", "1",
+             "copyto", "/tmp/payload", f"{self.remote}{b}/{k}"],
+            self.env_without_no_check_bucket(),
+        )
+
+    def _rc(self, *args: str) -> bool:
+        return _run(
+            ["rclone", "--low-level-retries", "1", "--retries", "1", *args], self.env
+        )
+
+    def list_buckets(self) -> set[str]:
+        p = subprocess.run(
+            ["rclone", "--low-level-retries", "1", "--retries", "1", "lsf", self.remote],
+            capture_output=True, text=True, timeout=120, env={**os.environ, **self.env},
+        )
+        return {l.rstrip("/") for l in p.stdout.split() if l.strip()}
+
+    def list_root(self, b): return self._rc("lsf", f"{self.remote}{b}")
+    def list_folder(self, b, p): return self._rc("lsf", f"{self.remote}{b}/{p}")
+    def list_recursive(self, b, p): return self._rc("lsf", "-R", f"{self.remote}{b}/{p}")
+    def get(self, b, k): return self._rc("cat", f"{self.remote}{b}/{k}")
+    def put(self, b, k): return self._rc("copyto", "/tmp/payload", f"{self.remote}{b}/{k}")
+    def delete(self, b, k): return self._rc("deletefile", f"{self.remote}{b}/{k}")
+    def big_put(self, b, k): return self._rc("copyto", "/tmp/big", f"{self.remote}{b}/{k}")
+
+
+class Boto:
+    name = "boto3"
+
+    def __init__(self, who: Who) -> None:
+        self.c = boto3.client(
+            "s3",
+            endpoint_url=S3,
+            aws_access_key_id=who.access_key,
+            aws_secret_access_key=who.secret_key,
+            region_name="us-east-1",
+            config=Config(signature_version="s3v4", retries={"max_attempts": 1}),
+        )
+
+    @staticmethod
+    def _ok(fn) -> bool:
+        try:
+            fn()
+            return True
+        except (ClientError, BotoCoreError):
+            return False
+
+    def list_buckets(self) -> set[str]:
+        try:
+            return {b["Name"] for b in self.c.list_buckets()["Buckets"]}
+        except (ClientError, BotoCoreError):
+            return set()
+
+    def _list(self, b, prefix, delimiter):
+        return lambda: self.c.list_objects_v2(
+            Bucket=b, Prefix=prefix, Delimiter=delimiter, MaxKeys=5
+        )
+
+    def list_root(self, b): return self._ok(self._list(b, "", "/"))
+    def list_folder(self, b, p): return self._ok(self._list(b, p, "/"))
+    def list_recursive(self, b, p): return self._ok(self._list(b, p, ""))
+    def get(self, b, k): return self._ok(lambda: self.c.get_object(Bucket=b, Key=k)["Body"].read())
+    def put(self, b, k): return self._ok(lambda: self.c.put_object(Bucket=b, Key=k, Body=b"x"))
+    def delete(self, b, k): return self._ok(lambda: self.c.delete_object(Bucket=b, Key=k))
+
+    def big_put(self, b, k):
+        def go():
+            with open("/tmp/big", "rb") as fh:
+                self.c.upload_fileobj(fh, b, k)
+        return self._ok(go)
+
+
+# ── the cases ────────────────────────────────────────────────────────────
+@dataclass
+class Case:
+    name: str
+    grants: dict
+    browse: set = field(default_factory=set)
+    expect: dict = field(default_factory=dict)
+    buckets: set | None = None
+    note: str = ""
+
+
+SAMPLE = "Hippocampus/sample_001.fastq.gz"
+OTHER = "Cerebellum/sample_001.fastq.gz"
+
+CASES = [
+    Case(
+        "권한 없음",
+        grants={},
+        expect={
+            ("list_root", NEURO): False,
+            ("list_folder", NEURO, "Hippocampus/"): False,
+            ("get", NEURO, SAMPLE): False,
+            ("put", NEURO, "Hippocampus/x.txt"): False,
+        },
+        buckets=set(),
+        note="아무 버킷도 보이지 않아야 한다",
+    ),
+    Case(
+        "폴더 하나 읽기",
+        grants={(NEURO, "Hippocampus/"): "read"},
+        expect={
+            ("list_folder", NEURO, "Hippocampus/"): True,
+            ("list_recursive", NEURO, "Hippocampus/"): True,
+            ("get", NEURO, SAMPLE): True,
+            ("put", NEURO, "Hippocampus/x.txt"): False,
+            ("delete", NEURO, SAMPLE): False,
+            ("list_folder", NEURO, "Cerebellum/"): False,
+            ("get", NEURO, OTHER): False,
+            ("list_root", NEURO): False,
+            ("list_recursive", NEURO, ""): False,
+        },
+        buckets={NEURO},
+        note="버킷 전체 목록은 막히고 다른 버킷은 이름도 안 보인다",
+    ),
+    Case(
+        "폴더 하나 읽기+쓰기",
+        grants={(NEURO, "Hippocampus/"): "write"},
+        expect={
+            ("get", NEURO, SAMPLE): True,
+            ("put", NEURO, "Hippocampus/written.txt"): True,
+            ("delete", NEURO, "Hippocampus/written.txt"): True,
+            ("big_put", NEURO, "Hippocampus/big.bin"): True,
+            ("put", NEURO, "Cerebellum/written.txt"): False,
+            ("list_root", NEURO): False,
+        },
+        buckets={NEURO},
+        note="멀티파트 업로드 포함",
+    ),
+    Case(
+        "하위 폴더만 읽기",
+        grants={(NEURO, "Hippocampus/batch2/"): "read"},
+        expect={
+            ("list_folder", NEURO, "Hippocampus/batch2/"): True,
+            ("get", NEURO, "Hippocampus/batch2/sample_003.fastq.gz"): True,
+            ("list_folder", NEURO, "Hippocampus/"): False,
+            ("get", NEURO, SAMPLE): False,
+        },
+        buckets={NEURO},
+        note="상위 폴더는 열리지 않는다",
+    ),
+    Case(
+        "이름이 겹치는 이웃 폴더",
+        grants={(ARRAY, "Prefrontal_Cortex/"): "read"},
+        expect={
+            ("list_folder", ARRAY, "Prefrontal_Cortex/"): True,
+            ("get", ARRAY, "Prefrontal_Cortex/sample_001.fastq.gz"): True,
+            ("list_folder", ARRAY, "Prefrontal_Cortex_Exome_Sequencing/"): False,
+            ("get", ARRAY, "Prefrontal_Cortex_Exome_Sequencing/sample_001.fastq.gz"): False,
+        },
+        buckets={ARRAY},
+        note="Prefrontal_Cortex/ 권한이 Prefrontal_Cortex_Exome_Sequencing/ 로 새지 않는다",
+    ),
+    Case(
+        "버킷 전체 읽기",
+        grants={(NEURO, ""): "read"},
+        expect={
+            ("list_root", NEURO): True,
+            ("list_recursive", NEURO, ""): True,
+            ("get", NEURO, SAMPLE): True,
+            ("get", NEURO, OTHER): True,
+            ("put", NEURO, "Hippocampus/x.txt"): False,
+            ("list_root", ARRAY): False,
+        },
+        buckets={NEURO},
+    ),
+    Case(
+        "버킷 전체 읽기+쓰기",
+        grants={(NEURO, ""): "write"},
+        expect={
+            ("put", NEURO, "Cerebellum/anywhere.txt"): True,
+            ("delete", NEURO, "Cerebellum/anywhere.txt"): True,
+            ("list_root", NEURO): True,
+        },
+        buckets={NEURO},
+    ),
+    Case(
+        "두 버킷, 서로 다른 권한",
+        grants={(NEURO, "Hippocampus/"): "write", (ARRAY, "STG/"): "read"},
+        expect={
+            ("put", NEURO, "Hippocampus/two.txt"): True,
+            ("delete", NEURO, "Hippocampus/two.txt"): True,
+            ("get", ARRAY, "STG/sample_001.fastq.gz"): True,
+            ("put", ARRAY, "STG/two.txt"): False,
+        },
+        buckets={NEURO, ARRAY},
+    ),
+    Case(
+        "폴더 이름 공개 켜기",
+        grants={(NEURO, "Hippocampus/"): "read"},
+        browse={NEURO},
+        expect={
+            ("list_root", NEURO): True,
+            ("list_folder", NEURO, "Cerebellum/"): True,   # 이름은 보이고
+            ("get", NEURO, OTHER): False,                   # 내용은 못 연다
+            ("get", NEURO, SAMPLE): True,
+            ("put", NEURO, "Cerebellum/x.txt"): False,
+        },
+        buckets={NEURO},
+        note="켜면 파일 이름은 전부 보인다 - 화면에 그렇게 적혀 있다",
+    ),
+]
+
+
+# ── running them ─────────────────────────────────────────────────────────
+def check(client, op: tuple, want: bool) -> tuple[bool, str]:
+    kind = op[0]
+    got = getattr(client, kind)(*op[1:])
+    return got == want, f"{kind}({', '.join(op[1:])}) -> {'허용' if got else '거부'}"
+
+
+def main() -> int:
+    subprocess.run(["sh", "-c", "head -c 1000 /dev/urandom > /tmp/payload"], check=True)
+    subprocess.run(
+        ["sh", "-c", "head -c 120000000 /dev/urandom > /tmp/big"], check=True
+    )
+
+    mgr = Manager()
+    user = "perm-test-user"
+    mgr.new_user(user)
+    mgr.set_status(user, True)
+
+    failures: list[str] = []
+    checks = 0
+
+    for case in CASES:
+        print(f"\n{case.name}" + (f"  {GREY}— {case.note}{OFF}" if case.note else ""))
+        mgr.set_grants("user", user, case.grants, case.browse)
+        time.sleep(0.4)  # MinIO applies a policy change asynchronously
+        who = Who(user, PW)
+        for client in (Mc(who), Rclone(who), Boto(who)):
+            if case.buckets is not None:
+                seen = client.list_buckets()
+                checks += 1
+                if seen != case.buckets:
+                    failures.append(
+                        f"{case.name} / {client.name}: 보이는 버킷 {sorted(seen)} "
+                        f"!= 기대 {sorted(case.buckets)}"
+                    )
+                    print(f"  {RED}✗{OFF} {client.name:7} 보이는 버킷 {sorted(seen)}")
+                else:
+                    print(f"  {GREEN}✓{OFF} {client.name:7} 보이는 버킷 {sorted(seen) or '없음'}")
+            for op, want in case.expect.items():
+                checks += 1
+                ok, desc = check(client, op, want)
+                if ok:
+                    print(f"  {GREEN}✓{OFF} {client.name:7} {desc}")
+                else:
+                    failures.append(f"{case.name} / {client.name}: {desc} (기대와 다름)")
+                    print(f"  {RED}✗{OFF} {client.name:7} {desc}  ← 기대: "
+                          f"{'허용' if want else '거부'}")
+
+    # ── things that are not a grant matrix ───────────────────────────────
+    print(f"\n접근 키는 그 사람의 권한만 갖는다")
+    mgr.set_grants("user", user, {(NEURO, "Hippocampus/"): "read"})
+    ak, sk = mgr.new_key(user, "harness")
+    time.sleep(0.4)
+    key_client = Mc(Who(ak, sk))
+    for op, want in {
+        ("get", NEURO, SAMPLE): True,
+        ("get", NEURO, OTHER): False,
+        ("put", NEURO, "Hippocampus/key.txt"): False,
+    }.items():
+        checks += 1
+        ok, desc = check(key_client, op, want)
+        print(f"  {GREEN + '✓' + OFF if ok else RED + '✗' + OFF} mc      {desc}")
+        if not ok:
+            failures.append(f"접근 키 / mc: {desc}")
+
+    print(f"\n그룹 권한이 구성원에게 더해진다")
+    member = "perm-test-member"
+    mgr.new_user(member)
+    mgr.new_group("perm-test-group", [member])
+    mgr.set_grants("group", "perm-test-group", {(ARRAY, "STG/"): "read"})
+    mgr.set_grants("user", member, {(NEURO, "Hippocampus/"): "read"})
+    time.sleep(0.6)
+    mc_member = Mc(Who(member, PW))
+    for op, want in {
+        ("get", ARRAY, "STG/sample_001.fastq.gz"): True,   # 그룹에서
+        ("get", NEURO, SAMPLE): True,                       # 본인에게서
+        ("get", NEURO, OTHER): False,
+    }.items():
+        checks += 1
+        ok, desc = check(mc_member, op, want)
+        print(f"  {GREEN + '✓' + OFF if ok else RED + '✗' + OFF} mc      {desc}")
+        if not ok:
+            failures.append(f"그룹 / mc: {desc}")
+    checks += 1
+    seen = mc_member.list_buckets()
+    if seen == {NEURO, ARRAY}:
+        print(f"  {GREEN}✓{OFF} mc      보이는 버킷 {sorted(seen)}")
+    else:
+        failures.append(f"그룹 / mc: 보이는 버킷 {sorted(seen)}")
+        print(f"  {RED}✗{OFF} mc      보이는 버킷 {sorted(seen)}")
+
+    print(f"\n잠근 계정은 아무것도 못 한다")
+    mgr.set_status(member, False)
+    time.sleep(0.4)
+    for client in (Mc(Who(member, PW)), Boto(Who(member, PW))):
+        checks += 1
+        ok, desc = check(client, ("get", NEURO, SAMPLE), False)
+        print(f"  {GREEN + '✓' + OFF if ok else RED + '✗' + OFF} {client.name:7} {desc}")
+        if not ok:
+            failures.append(f"잠근 계정 / {client.name}: {desc}")
+    mgr.set_status(member, True)
+
+    print(f"\nrclone은 no_check_bucket 없이는 업로드하지 못한다  "
+          f"{GREY}— /upload.html 이 그렇게 안내하고 있다{OFF}")
+    mgr.set_grants("user", user, {(NEURO, "Hippocampus/"): "write"})
+    time.sleep(0.4)
+    rc = Rclone(Who(user, PW))
+    checks += 2
+    if rc.put_naive(NEURO, "Hippocampus/naive.txt"):
+        failures.append("rclone이 no_check_bucket 없이도 업로드에 성공했다 - 정책에 CreateBucket이 들어갔다는 뜻")
+        print(f"  {RED}✗{OFF} rclone  설정 없이도 업로드됨 (정책이 너무 넓다)")
+    else:
+        print(f"  {GREEN}✓{OFF} rclone  설정 없이는 CreateBucket 403으로 거부")
+    if rc.put(NEURO, "Hippocampus/configured.txt"):
+        print(f"  {GREEN}✓{OFF} rclone  안내대로 설정하면 업로드된다")
+        rc.delete(NEURO, "Hippocampus/configured.txt")
+    else:
+        failures.append("안내대로 설정한 rclone이 업로드하지 못했다")
+        print(f"  {RED}✗{OFF} rclone  안내대로 설정해도 업로드 실패")
+
+    print(f"\n저장 전 미리보기가 바뀌는 내용을 보여 준다")
+    mgr.set_grants("user", user, {(NEURO, "Hippocampus/"): "read"})
+    html = mgr.preview("user", user, {(NEURO, "Hippocampus/"): "write",
+                                      (ARRAY, "STG/"): "read"})
+    checks += 1
+    wants = ["Hippocampus", "STG", "읽기+쓰기"]
+    if all(w in html for w in wants):
+        print(f"  {GREEN}✓{OFF} 미리보기에 바뀌는 경로와 권한이 모두 보인다")
+    else:
+        failures.append("미리보기에 변경 내용이 빠졌다")
+        print(f"  {RED}✗{OFF} 미리보기 내용 부족")
+
+    print(f"\n‘볼 수 있는 것’ 화면이 실제 권한과 맞는다")
+    reach = mgr.reach("user", user)
+    checks += 1
+    if "Hippocampus" in reach and "Cerebellum" not in reach:
+        print(f"  {GREEN}✓{OFF} 권한 있는 폴더만 나온다")
+    else:
+        failures.append("‘볼 수 있는 것’ 화면이 실제 권한과 다르다")
+        print(f"  {RED}✗{OFF} 화면 내용이 권한과 다르다")
+
+    print("\n" + "─" * 60)
+    if failures:
+        print(f"{RED}{len(failures)}개 실패{OFF} / 검사 {checks}개")
+        for f in failures:
+            print(f"  - {f}")
+        return 1
+    print(f"{GREEN}전부 통과{OFF} — 검사 {checks}개, 클라이언트 3종")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

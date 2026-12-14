@@ -1,0 +1,351 @@
+/* BIDAS access manager.
+   Palette and type follow overlay/css/bidas_style.css so this reads as part
+   of the same site rather than a bolted-on tool. */
+
+:root {
+    --ink: #1d2733;
+    --ink-2: #47535f;
+    --ink-3: #79838e;
+    --line: #dfe4ea;
+    --line-2: #eef1f5;
+    --paper: #ffffff;
+    --wash: #f6f8fb;
+    --blue: #2f6db5;
+    --blue-wash: #eaf0f7;
+    --green: #1f7a4d;
+    --green-wash: #eaf6f0;
+    --amber: #8a5a00;
+    --amber-wash: #fdf5e3;
+    --red: #a32b2b;
+    --red-wash: #fdedec;
+    --radius: 7px;
+    --sidebar: 212px;
+}
+
+* { box-sizing: border-box; }
+
+html { -webkit-text-size-adjust: 100%; }
+
+body {
+    margin: 0;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Pretendard,
+        "Apple SD Gothic Neo", "Malgun Gothic", sans-serif;
+    font-size: 15px;
+    line-height: 1.55;
+    color: var(--ink);
+    background: var(--wash);
+}
+
+code, pre, .mono {
+    font-family: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace;
+    font-size: 0.88em;
+}
+
+a { color: var(--blue); }
+
+/* ── frame ─────────────────────────────────────────────────────────── */
+.shell { display: flex; min-height: 100vh; }
+
+.side {
+    width: var(--sidebar);
+    flex: 0 0 var(--sidebar);
+    background: var(--paper);
+    border-right: 1px solid var(--line);
+    padding: 20px 14px;
+    display: flex;
+    flex-direction: column;
+    gap: 22px;
+}
+
+.brand { font-weight: 700; letter-spacing: -0.01em; font-size: 16px; }
+.brand span { display: block; font-weight: 400; font-size: 12px; color: var(--ink-3); }
+
+.side nav { display: flex; flex-direction: column; gap: 2px; }
+.side nav a {
+    padding: 7px 10px;
+    border-radius: var(--radius);
+    text-decoration: none;
+    color: var(--ink-2);
+    font-size: 14px;
+}
+.side nav a:hover { background: var(--line-2); }
+.side nav a[aria-current] { background: var(--blue-wash); color: var(--blue); font-weight: 600; }
+
+.side footer { margin-top: auto; font-size: 12px; color: var(--ink-3); }
+.side footer form { margin-top: 8px; }
+
+.main { flex: 1; min-width: 0; padding: 26px 30px 70px; }
+.wrap { max-width: 880px; }
+
+h1 { font-size: 21px; margin: 0 0 4px; letter-spacing: -0.01em; }
+h2 { font-size: 16px; margin: 26px 0 10px; }
+.lede { color: var(--ink-3); margin: 0 0 20px; font-size: 14px; }
+
+/* ── cards and tables ──────────────────────────────────────────────── */
+.card {
+    background: var(--paper);
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    overflow: hidden;
+}
+.card + .card { margin-top: 14px; }
+.card > header {
+    padding: 12px 16px;
+    border-bottom: 1px solid var(--line-2);
+    font-weight: 600;
+    font-size: 14px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 10px;
+}
+.card > .body { padding: 16px; }
+
+table { width: 100%; border-collapse: collapse; }
+th, td { text-align: left; padding: 9px 16px; border-bottom: 1px solid var(--line-2); }
+th { font-size: 12px; text-transform: uppercase; letter-spacing: 0.04em; color: var(--ink-3); font-weight: 600; }
+tr:last-child td { border-bottom: 0; }
+td.right, th.right { text-align: right; }
+
+.muted { color: var(--ink-3); }
+.bad { color: var(--red); }
+.good { color: var(--green); }
+
+/* ── the permission grid ───────────────────────────────────────────── */
+.grid td { padding: 5px 16px; vertical-align: middle; }
+.grid .name { width: 100%; }
+.grid .bucket-row > td { background: var(--wash); font-weight: 600; }
+.grid tr.empty td { color: var(--ink-3); font-size: 13px; }
+
+.twisty {
+    border: 0;
+    background: none;
+    cursor: pointer;
+    color: var(--ink-3);
+    padding: 2px 6px;
+    font-size: 11px;
+    line-height: 1;
+    border-radius: 4px;
+}
+.twisty:hover { background: var(--line-2); color: var(--ink); }
+.twisty[aria-expanded="true"] .chev { transform: rotate(90deg); }
+.chev { display: inline-block; transition: transform .12s ease; }
+
+.folder { display: inline-flex; align-items: center; gap: 6px; min-width: 0; }
+.folder .label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+td.control { white-space: nowrap; }
+td.control .pill { margin-right: 8px; vertical-align: middle; }
+
+/* three-state segmented control */
+.seg { display: inline-flex; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; }
+.seg input { position: absolute; opacity: 0; pointer-events: none; }
+.seg label {
+    padding: 4px 11px;
+    font-size: 12.5px;
+    cursor: pointer;
+    color: var(--ink-3);
+    background: var(--paper);
+    border-right: 1px solid var(--line);
+    white-space: nowrap;
+    user-select: none;
+}
+.seg label:last-of-type { border-right: 0; }
+.seg label:hover { background: var(--line-2); }
+.seg input:focus-visible + label { outline: 2px solid var(--blue); outline-offset: -2px; }
+.seg input:checked + label { font-weight: 600; }
+/* No own grant, only an inherited one: the control is still usable (you can
+   raise a folder above its parent) but it is not what this row is about. */
+.seg.inherited label { color: var(--line); }
+.seg.inherited:hover label { color: var(--ink-3); }
+.seg input[value="none"]:checked + label { background: var(--line-2); color: var(--ink-2); }
+.seg input[value="read"]:checked + label { background: var(--blue-wash); color: var(--blue); }
+.seg input[value="write"]:checked + label { background: var(--amber-wash); color: var(--amber); }
+
+.pill {
+    display: inline-block;
+    padding: 1px 8px;
+    border-radius: 999px;
+    font-size: 12px;
+    font-weight: 600;
+    white-space: nowrap;
+}
+.pill.read { background: var(--blue-wash); color: var(--blue); }
+.pill.write { background: var(--amber-wash); color: var(--amber); }
+.pill.none { background: var(--line-2); color: var(--ink-3); }
+.pill.off { background: var(--line-2); color: var(--ink-3); }
+
+/* ── forms and buttons ─────────────────────────────────────────────── */
+label.field { display: block; margin-bottom: 14px; font-size: 13px; color: var(--ink-2); }
+label.field > span { display: block; margin-bottom: 4px; font-weight: 600; color: var(--ink); }
+input[type=text], input[type=password], select {
+    width: 100%;
+    padding: 8px 10px;
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    font: inherit;
+    background: var(--paper);
+    color: var(--ink);
+}
+input:focus, select:focus { outline: 2px solid var(--blue); outline-offset: -1px; border-color: var(--blue); }
+.hint { font-size: 12px; color: var(--ink-3); margin-top: 4px; }
+
+.btn {
+    display: inline-block;
+    padding: 8px 15px;
+    border-radius: var(--radius);
+    border: 1px solid var(--line);
+    background: var(--paper);
+    color: var(--ink);
+    font: inherit;
+    font-size: 14px;
+    cursor: pointer;
+    text-decoration: none;
+}
+.btn:hover { background: var(--line-2); }
+.btn.primary { background: var(--blue); border-color: var(--blue); color: #fff; font-weight: 600; }
+.btn.primary:hover { background: #285c99; }
+.btn.danger { color: var(--red); border-color: var(--line); }
+.btn.danger:hover { background: var(--red-wash); }
+.btn.small { padding: 4px 10px; font-size: 13px; }
+
+.actions { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-top: 16px; }
+
+.tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--line); margin: 18px 0 18px; overflow-x: auto; }
+.tabs a {
+    padding: 8px 13px;
+    text-decoration: none;
+    color: var(--ink-3);
+    font-size: 14px;
+    border-bottom: 2px solid transparent;
+    margin-bottom: -1px;
+    white-space: nowrap;
+}
+.tabs a[aria-current] { color: var(--ink); border-bottom-color: var(--blue); font-weight: 600; }
+
+.flash {
+    background: var(--green-wash);
+    border: 1px solid #bfe3d1;
+    color: #14532d;
+    padding: 10px 14px;
+    border-radius: var(--radius);
+    margin-bottom: 16px;
+    font-size: 14px;
+}
+.flash.bad { background: var(--red-wash); border-color: #f2c6c3; color: var(--red); }
+
+.note {
+    background: var(--amber-wash);
+    border: 1px solid #f0dcae;
+    color: #6b4700;
+    padding: 10px 14px;
+    border-radius: var(--radius);
+    font-size: 13.5px;
+}
+.note.info { background: var(--blue-wash); border-color: #c2cedf; color: #1f4b80; }
+
+pre.doc {
+    margin: 0;
+    padding: 14px 16px;
+    background: #1d2733;
+    color: #e6edf3;
+    overflow-x: auto;
+    font-size: 12.5px;
+    line-height: 1.5;
+}
+
+.copy {
+    display: flex;
+    gap: 8px;
+    align-items: flex-start;
+    background: var(--wash);
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    padding: 9px 11px;
+    margin: 6px 0;
+}
+.copy code { flex: 1; overflow-x: auto; white-space: pre; display: block; }
+
+details.adv { margin-top: 10px; }
+details.adv > summary { cursor: pointer; font-size: 13px; color: var(--ink-3); }
+details.adv > summary:hover { color: var(--ink); }
+details.adv > div { padding-top: 10px; }
+
+.sticky-save {
+    position: sticky;
+    bottom: 0;
+    background: color-mix(in srgb, var(--wash) 92%, transparent);
+    backdrop-filter: blur(6px);
+    border-top: 1px solid var(--line);
+    padding: 12px 0;
+    margin-top: 18px;
+    display: flex;
+    gap: 10px;
+    align-items: center;
+    flex-wrap: wrap;
+}
+
+dialog {
+    border: 0;
+    border-radius: 10px;
+    padding: 22px 24px;
+    max-width: 560px;
+    width: calc(100% - 32px);
+    color: var(--ink);
+    box-shadow: 0 18px 50px rgba(29, 39, 51, 0.22);
+}
+dialog::backdrop { background: rgba(29, 39, 51, 0.38); }
+dialog h2 { margin-top: 0; font-size: 17px; }
+dialog table { margin-bottom: 4px; }
+dialog th, dialog td { padding: 8px 4px; }
+
+.htmx-request .spin { opacity: 1; }
+.spin { opacity: 0; transition: opacity .15s; font-size: 12px; color: var(--ink-3); }
+
+/* ── phone ─────────────────────────────────────────────────────────── */
+@media (max-width: 760px) {
+    .shell { flex-direction: column; }
+    .side {
+        width: auto;
+        flex: none;
+        border-right: 0;
+        border-bottom: 1px solid var(--line);
+        padding: 10px 14px;
+        gap: 8px;
+        flex-direction: row;
+        align-items: center;
+        flex-wrap: wrap;
+        position: sticky;
+        top: 0;
+        z-index: 5;
+    }
+    .side nav { flex-direction: row; flex-wrap: wrap; gap: 4px; }
+    .side nav a { padding: 5px 9px; font-size: 13px; }
+    .brand { font-size: 15px; }
+    .brand span { display: none; }
+    .side footer { margin: 0 0 0 auto; }
+    .side footer .btn { padding: 4px 10px; font-size: 12.5px; }
+    .side footer .who { display: none; }
+    .main { padding: 18px 14px 80px; }
+
+    th, td { padding: 8px 12px; }
+    /* The grid turns into stacked rows: a folder name with its control
+       underneath, which is the only shape that survives a phone. */
+    .grid td { display: block; padding: 0 12px; }
+    .grid tr { display: block; border-bottom: 1px solid var(--line-2); padding: 9px 0; }
+    .grid tr:last-child { border-bottom: 0; }
+    /* The pill and the control cannot share a line at this width, so the
+       inherited badge goes above rather than off the right edge. */
+    .grid td.control { padding-top: 7px; white-space: normal; }
+    td.control .pill { display: inline-block; margin: 0 0 6px 0; }
+    .seg { display: flex; width: 100%; }
+    .seg label { flex: 1; text-align: center; padding: 7px 4px; }
+    .twisty { padding: 6px 10px; }   /* a tappable target, not a 11px glyph */
+    .folder .label { white-space: normal; word-break: break-all; }
+    .card > header { flex-wrap: wrap; }
+    .btn { padding: 9px 14px; }
+    .actions .btn, .sticky-save .btn { flex: 1; text-align: center; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    * { transition: none !important; }
+}

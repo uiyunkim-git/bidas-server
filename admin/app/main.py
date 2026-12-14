@@ -1,0 +1,699 @@
+"""BIDAS access manager.
+
+One screen does the thing people actually come here for: tick folders for a
+person, press save. Everything that makes MinIO hard -- policy documents,
+prefix conditions, STS keys -- is generated or hidden, and reachable read-only
+under 'advanced' for when something has to be explained.
+"""
+
+from __future__ import annotations
+
+import base64
+import json
+import os
+from dataclasses import dataclass, field
+from urllib.parse import quote
+
+from fastapi import FastAPI, Form, Request
+from fastapi.responses import HTMLResponse, RedirectResponse, Response
+from fastapi.staticfiles import StaticFiles
+from fastapi.templating import Jinja2Templates
+
+from .auth import COOKIE, Sessions
+from .policy import (
+    NONE,
+    READ,
+    WRITE,
+    AccessSpec,
+    Grant,
+    PolicyError,
+    build_policy,
+    normalise_prefix,
+)
+from .store import Store, StoreError, Subject
+
+BASE_PATH = os.environ.get("ADMIN_BASE_PATH", "").rstrip("/")
+DEFAULT_ENDPOINT = os.environ.get("MINIO_ENDPOINT", "minio:9000")
+DEFAULT_SECURE = os.environ.get("MINIO_SECURE", "false").lower() == "true"
+#: What people type into `mc alias set` -- the public address, not ours.
+S3_PUBLIC = os.environ.get("S3_PUBLIC_ENDPOINT", "https://bidas.kaist.ac.kr")
+SITE_NAME = os.environ.get("ADMIN_SITE_NAME", "BIDAS")
+
+HERE = os.path.dirname(__file__)
+# No root_path: the proxy strips the prefix, so every route here really is at
+# the root, and BASE_PATH is put back by hand on the links the templates write.
+# Setting FastAPI's root_path as well breaks mounted sub-apps -- StaticFiles
+# subtracts the prefix a second time and answers 404 for every asset.
+app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
+app.mount("/static", StaticFiles(directory=os.path.join(HERE, "static")), name="static")
+templates = Jinja2Templates(directory=os.path.join(HERE, "templates"))
+sessions = Sessions()
+
+
+# ── form field names that survive any folder name ────────────────────────
+def field_name(bucket: str, prefix: str) -> str:
+    raw = json.dumps([bucket, prefix], ensure_ascii=False).encode()
+    return "g:" + base64.urlsafe_b64encode(raw).decode().rstrip("=")
+
+
+def _decode(token: str) -> tuple[str, str]:
+    pad = "=" * (-len(token) % 4)
+    bucket, prefix = json.loads(base64.urlsafe_b64decode(token + pad).decode())
+    return bucket, prefix
+
+
+def browse_field(bucket: str) -> str:
+    return "b:" + base64.urlsafe_b64encode(bucket.encode()).decode().rstrip("=")
+
+
+def spec_from_form(form) -> AccessSpec:
+    grants: list[Grant] = []
+    browsable: set[str] = set()
+    for key, value in form.multi_items():
+        if key.startswith("g:") and value in (READ, WRITE):
+            bucket, prefix = _decode(key[2:])
+            grants.append(Grant(bucket=bucket, prefix=prefix, level=value))
+        elif key.startswith("b:") and value:
+            pad = "=" * (-len(key[2:]) % 4)
+            browsable.add(base64.urlsafe_b64decode(key[2:] + pad).decode())
+    # A browse toggle on a bucket nobody has a grant in would hand out the
+    # whole file list for nothing; drop it.
+    browsable &= {g.bucket for g in grants}
+    return AccessSpec(grants=tuple(grants), browsable=frozenset(browsable))
+
+
+# ── the folder tree, as the grid shows it ────────────────────────────────
+@dataclass
+class Node:
+    bucket: str
+    prefix: str  # "" at the bucket row
+    label: str
+    level: str
+    inherited: Grant | None
+    children: list["Node"] = field(default_factory=list)
+    loaded: bool = False
+
+    @property
+    def field(self) -> str:
+        return field_name(self.bucket, self.prefix)
+
+    @property
+    def depth(self) -> int:
+        return self.prefix.count("/")
+
+    @property
+    def path(self) -> str:
+        return f"{self.bucket}/{self.prefix}"
+
+
+def build_tree(store: Store, spec: AccessSpec, buckets: list[str], expand: set[str]) -> list[Node]:
+    """Bucket rows, with every granted path pre-expanded so a save never
+    silently drops a grant that was out of sight."""
+    for g in spec.grants:
+        parts = g.prefix.rstrip("/").split("/") if g.prefix else []
+        for i in range(len(parts)):
+            expand.add(f"{g.bucket}/{'/'.join(parts[:i])}".rstrip("/") + "/")
+        expand.add(f"{g.bucket}/")
+
+    def walk(bucket: str, prefix: str) -> list[Node]:
+        kids = []
+        for folder in store.folders(bucket, prefix):
+            node = Node(
+                bucket=bucket,
+                prefix=folder,
+                label=folder[len(prefix) :].rstrip("/"),
+                level=_own_level(spec, bucket, folder),
+                inherited=spec.inherited_from(bucket, folder),
+            )
+            if f"{bucket}/{folder}" in expand:
+                node.children = walk(bucket, folder)
+                node.loaded = True
+            kids.append(node)
+        return kids
+
+    out = []
+    for bucket in buckets:
+        node = Node(
+            bucket=bucket,
+            prefix="",
+            label=bucket,
+            level=_own_level(spec, bucket, ""),
+            inherited=None,
+        )
+        if f"{bucket}/" in expand:
+            node.children = walk(bucket, "")
+            node.loaded = True
+        out.append(node)
+    return out
+
+
+def _own_level(spec: AccessSpec, bucket: str, prefix: str) -> str:
+    for g in spec.grants:
+        if g.bucket == bucket and g.prefix == prefix:
+            return g.level
+    return NONE
+
+
+# ── request plumbing ─────────────────────────────────────────────────────
+def current(request: Request):
+    return sessions.get(request.cookies.get(COOKIE))
+
+
+def page(request: Request, name: str, **ctx) -> HTMLResponse:
+    session = current(request)
+    flash = None
+    if session is not None:
+        flash, session.flash = session.flash, None
+    return templates.TemplateResponse(
+        request,
+        name,
+        {
+            "base": BASE_PATH,
+            "site_name": SITE_NAME,
+            "s3_public": S3_PUBLIC,
+            "session": session,
+            "flash": flash,
+            "csrf": session.csrf if session else "",
+            "field_name": field_name,
+            "browse_field": browse_field,
+            "quote": quote,
+            "LEVELS": ((NONE, "없음"), (READ, "읽기"), (WRITE, "읽기+쓰기")),
+            **ctx,
+        },
+    )
+
+
+def need_login(request: Request):
+    return RedirectResponse(f"{BASE_PATH}/login", status_code=303)
+
+
+def check_csrf(request: Request, token: str) -> bool:
+    session = current(request)
+    return bool(session and token and token == session.csrf)
+
+
+# ── sign in ──────────────────────────────────────────────────────────────
+@app.get("/", response_class=HTMLResponse)
+def root(request: Request):
+    if current(request) is None:
+        return need_login(request)
+    return RedirectResponse(f"{BASE_PATH}/people", status_code=303)
+
+
+@app.get("/login", response_class=HTMLResponse)
+def login_form(request: Request):
+    if current(request) is not None:
+        return RedirectResponse(f"{BASE_PATH}/people", status_code=303)
+    return page(request, "login.html", endpoint=DEFAULT_ENDPOINT, error=None)
+
+
+@app.post("/login", response_class=HTMLResponse)
+def login(request: Request, access_key: str = Form(...), secret_key: str = Form(...)):
+    try:
+        sid = sessions.login(DEFAULT_ENDPOINT, access_key, secret_key, DEFAULT_SECURE)
+    except StoreError as exc:
+        return page(
+            request,
+            "login.html",
+            endpoint=DEFAULT_ENDPOINT,
+            error=f"로그인할 수 없습니다: {exc}",
+        )
+    resp = RedirectResponse(f"{BASE_PATH}/people", status_code=303)
+    resp.set_cookie(COOKIE, sid, httponly=True, samesite="strict", path=BASE_PATH or "/")
+    return resp
+
+
+@app.post("/logout")
+def logout(request: Request):
+    sessions.logout(request.cookies.get(COOKIE))
+    resp = RedirectResponse(f"{BASE_PATH}/login", status_code=303)
+    resp.delete_cookie(COOKIE, path=BASE_PATH or "/")
+    return resp
+
+
+# ── people ───────────────────────────────────────────────────────────────
+@app.get("/people", response_class=HTMLResponse)
+def people(request: Request, tab: str = "users"):
+    session = current(request)
+    if session is None:
+        return need_login(request)
+    store = session.store()
+    try:
+        users, groups = store.users(), store.groups()
+        # Group policies are read once and reused: a user's row has to count
+        # what their groups give them too, or somebody with access only
+        # through a group reads as having none.
+        group_specs = {g.name: store.access_of(g) for g in groups}
+        summaries = {("group", g.name): _summary(group_specs[g.name]) for g in groups}
+        for u in users:
+            own = store.access_of(u)
+            inherited = [group_specs[g] for g in u.groups if g in group_specs]
+            summaries[("user", u.name)] = _summary(own, inherited)
+    except StoreError as exc:
+        return page(request, "error.html", message=str(exc))
+    return page(
+        request,
+        "people.html",
+        users=users,
+        groups=groups,
+        summaries=summaries,
+        tab=tab,
+    )
+
+
+def _summary(spec: AccessSpec, inherited: list[AccessSpec] | None = None) -> str:
+    grants = list(spec.grants)
+    from_group = [g for other in (inherited or []) for g in other.grants]
+    if not grants and not from_group:
+        return "접근 권한 없음"
+    everything = grants + from_group
+    whole = [g for g in everything if g.whole_bucket]
+    folders = [g for g in everything if not g.whole_bucket]
+    bits = []
+    if whole:
+        bits.append(f"버킷 {len(whole)}개 전체")
+    if folders:
+        bits.append(f"폴더 {len(folders)}개")
+    if any(g.level == WRITE for g in everything):
+        bits.append("쓰기 포함")
+    if from_group:
+        bits.append("그룹 포함" if grants else "그룹에서만")
+    return " · ".join(bits)
+
+
+@app.get("/people/{kind}/{name}", response_class=HTMLResponse)
+def subject_page(request: Request, kind: str, name: str, tab: str = "access", expand: str = ""):
+    session = current(request)
+    if session is None:
+        return need_login(request)
+    if kind not in ("user", "group"):
+        return page(request, "error.html", message="알 수 없는 대상입니다.")
+    store = session.store()
+    try:
+        subject = store.subject(kind, name)
+        spec = store.access_of(subject)
+        buckets = store.buckets()
+        expanded = {e for e in expand.split("|") if e}
+        tree = build_tree(store, spec, buckets, expanded)
+        keys = store.access_keys(name) if kind == "user" else []
+        effective = store.effective_access(subject) if kind == "user" else [(spec, "그룹")]
+        all_users = [u.name for u in store.users()] if kind == "group" else []
+    except StoreError as exc:
+        return page(request, "error.html", message=str(exc))
+    return page(
+        request,
+        "subject.html",
+        subject=subject,
+        spec=spec,
+        tree=tree,
+        tab=tab,
+        keys=keys,
+        effective=effective,
+        resolved=_resolve(effective),
+        root_blocked=_root_blocked(effective),
+        expand=expand,
+        all_users=all_users,
+    )
+
+
+@dataclass
+class Reach:
+    """One line of 'what this person can actually get at'."""
+
+    bucket: str
+    prefix: str
+    level: str
+    via: str
+    browsable: bool = False
+
+    @property
+    def path(self) -> str:
+        return f"{self.bucket}/{self.prefix}" if self.prefix else self.bucket
+
+
+def _root_blocked(effective: list[tuple[AccessSpec, str]]) -> list[str]:
+    """Buckets where `mc ls bidas/<bucket>` will be refused.
+
+    Only where the person has folder grants but not the whole bucket, and the
+    browse toggle is off. Saying it about a bucket they hold outright would be
+    advice that is simply wrong.
+    """
+    out: set[str] = set()
+    for spec, _ in effective:
+        whole = {g.bucket for g in spec.grants if g.whole_bucket}
+        for g in spec.grants:
+            if g.bucket not in whole and g.bucket not in spec.browsable:
+                out.add(g.bucket)
+    return sorted(out)
+
+
+def _resolve(effective: list[tuple[AccessSpec, str]]) -> list[Reach]:
+    out: list[Reach] = []
+    for spec, via in effective:
+        for g in sorted(spec.grants):
+            out.append(
+                Reach(g.bucket, g.prefix, g.level, via, g.bucket in spec.browsable)
+            )
+    return out
+
+
+# ── the grid: preview, then save ─────────────────────────────────────────
+@app.post("/people/{kind}/{name}/preview", response_class=HTMLResponse)
+async def preview(request: Request, kind: str, name: str):
+    session = current(request)
+    if session is None:
+        return need_login(request)
+    form = await request.form()
+    if not check_csrf(request, str(form.get("csrf", ""))):
+        return HTMLResponse("<p class='bad'>세션이 만료되었습니다. 새로고침해 주세요.</p>", 403)
+    store = session.store()
+    try:
+        subject = store.subject(kind, name)
+        before = store.access_of(subject)
+        after = spec_from_form(form)
+    except (StoreError, PolicyError) as exc:
+        return HTMLResponse(f"<p class='bad'>{exc}</p>", 400)
+    return page(
+        request,
+        "_diff.html",
+        subject=subject,
+        changes=_diff(before, after),
+        payload=_payload(form),
+        after=after,
+    )
+
+
+def _payload(form) -> list[tuple[str, str]]:
+    return [
+        (k, v)
+        for k, v in form.multi_items()
+        if (k.startswith("g:") and v in (READ, WRITE)) or k.startswith("b:")
+    ]
+
+
+@dataclass
+class Change:
+    path: str
+    before: str
+    after: str
+    kind: str  # added | removed | changed | browse
+
+
+def _diff(before: AccessSpec, after: AccessSpec) -> list[Change]:
+    from .policy import normalise
+
+    b = {(g.bucket, g.prefix): g.level for g in normalise(before.grants)}
+    a = {(g.bucket, g.prefix): g.level for g in normalise(after.grants)}
+    out: list[Change] = []
+    for key in sorted(set(b) | set(a)):
+        path = key[0] + ("/" + key[1] if key[1] else "")
+        old, new = b.get(key, NONE), a.get(key, NONE)
+        if old == new:
+            continue
+        kind = "added" if old == NONE else "removed" if new == NONE else "changed"
+        out.append(Change(path, old, new, kind))
+    for bucket in sorted(set(before.browsable) ^ set(after.browsable)):
+        on = bucket in after.browsable
+        out.append(
+            Change(bucket, "꺼짐" if on else "켜짐", "켜짐" if on else "꺼짐", "browse")
+        )
+    return out
+
+
+@app.post("/people/{kind}/{name}/access")
+async def save_access(request: Request, kind: str, name: str):
+    session = current(request)
+    if session is None:
+        return need_login(request)
+    form = await request.form()
+    if not check_csrf(request, str(form.get("csrf", ""))):
+        return page(request, "error.html", message="세션이 만료되었습니다.")
+    store = session.store()
+    try:
+        subject = store.subject(kind, name)
+        session.flash = store.save_access(subject, spec_from_form(form))
+    except (StoreError, PolicyError) as exc:
+        session.flash = f"저장하지 못했습니다: {exc}"
+    return RedirectResponse(
+        f"{BASE_PATH}/people/{kind}/{quote(name)}?tab=reach", status_code=303
+    )
+
+
+@app.get("/tree/{kind}/{name}", response_class=HTMLResponse)
+def tree_rows(request: Request, kind: str, name: str, bucket: str, prefix: str = ""):
+    """One level of folders, fetched when a row is opened."""
+    session = current(request)
+    if session is None:
+        return HTMLResponse("", 401)
+    store = session.store()
+    try:
+        subject = store.subject(kind, name)
+        spec = store.access_of(subject)
+        kids = [
+            Node(
+                bucket=bucket,
+                prefix=f,
+                label=f[len(prefix) :].rstrip("/"),
+                level=_own_level(spec, bucket, f),
+                inherited=spec.inherited_from(bucket, f),
+            )
+            for f in store.folders(bucket, prefix)
+        ]
+    except StoreError as exc:
+        return HTMLResponse(f"<tr><td colspan='2' class='bad'>{exc}</td></tr>", 200)
+    if not kids:
+        return HTMLResponse(
+            f"<tr class='empty'><td colspan='2' style='padding-left:{(prefix.count('/')+1)*18+12}px'>"
+            "하위 폴더가 없습니다</td></tr>"
+        )
+    return page(request, "_rows.html", nodes=kids, subject_kind=kind, subject_name=name)
+
+
+# ── accounts ─────────────────────────────────────────────────────────────
+@app.get("/people/new", response_class=HTMLResponse)
+def new_user_form(request: Request, kind: str = "user"):
+    session = current(request)
+    if session is None:
+        return need_login(request)
+    try:
+        users = [u.name for u in session.store().users()]
+    except StoreError as exc:
+        return page(request, "error.html", message=str(exc))
+    return page(request, "new.html", kind=kind, users=users, error=None)
+
+
+@app.post("/people/new")
+async def new_user(request: Request):
+    session = current(request)
+    if session is None:
+        return need_login(request)
+    form = await request.form()
+    if not check_csrf(request, str(form.get("csrf", ""))):
+        return page(request, "error.html", message="세션이 만료되었습니다.")
+    kind = str(form.get("kind", "user"))
+    name = str(form.get("name", "")).strip()
+    store = session.store()
+    try:
+        if kind == "user":
+            store.add_user(name, str(form.get("password", "")))
+        else:
+            members = [str(v) for v in form.getlist("members")]
+            store.set_group_members(name, members)
+        session.flash = f"'{name}'을(를) 만들었습니다. 이제 폴더 권한을 정해 주세요."
+    except StoreError as exc:
+        try:
+            users = [u.name for u in store.users()]
+        except StoreError:
+            users = []
+        return page(request, "new.html", kind=kind, users=users, error=str(exc))
+    return RedirectResponse(f"{BASE_PATH}/people/{kind}/{quote(name)}", status_code=303)
+
+
+@app.post("/people/user/{name}/password")
+async def set_password(request: Request, name: str):
+    session = current(request)
+    if session is None:
+        return need_login(request)
+    form = await request.form()
+    if not check_csrf(request, str(form.get("csrf", ""))):
+        return page(request, "error.html", message="세션이 만료되었습니다.")
+    try:
+        session.store().set_password(name, str(form.get("password", "")))
+        session.flash = "비밀번호를 바꿨습니다."
+    except StoreError as exc:
+        session.flash = f"비밀번호를 바꾸지 못했습니다: {exc}"
+    return RedirectResponse(
+        f"{BASE_PATH}/people/user/{quote(name)}?tab=account", status_code=303
+    )
+
+
+@app.post("/people/user/{name}/status")
+async def set_status(request: Request, name: str):
+    session = current(request)
+    if session is None:
+        return need_login(request)
+    form = await request.form()
+    if not check_csrf(request, str(form.get("csrf", ""))):
+        return page(request, "error.html", message="세션이 만료되었습니다.")
+    enable = str(form.get("enable", "")) == "1"
+    try:
+        session.store().set_enabled(name, enable)
+        session.flash = "계정을 사용함으로 바꿨습니다." if enable else "계정을 잠갔습니다."
+    except StoreError as exc:
+        session.flash = str(exc)
+    return RedirectResponse(
+        f"{BASE_PATH}/people/user/{quote(name)}?tab=account", status_code=303
+    )
+
+
+@app.post("/people/user/{name}/keys")
+async def add_key(request: Request, name: str):
+    session = current(request)
+    if session is None:
+        return need_login(request)
+    form = await request.form()
+    if not check_csrf(request, str(form.get("csrf", ""))):
+        return page(request, "error.html", message="세션이 만료되었습니다.")
+    store = session.store()
+    try:
+        subject = store.subject("user", name)
+        created = store.add_access_key(name, str(form.get("label", "")) or None)
+    except StoreError as exc:
+        session.flash = f"접근 키를 만들지 못했습니다: {exc}"
+        return RedirectResponse(
+            f"{BASE_PATH}/people/user/{quote(name)}?tab=account", status_code=303
+        )
+    return page(request, "key.html", subject=subject, created=created)
+
+
+@app.post("/people/user/{name}/keys/{access_key}/delete")
+async def drop_key(request: Request, name: str, access_key: str):
+    session = current(request)
+    if session is None:
+        return need_login(request)
+    form = await request.form()
+    if not check_csrf(request, str(form.get("csrf", ""))):
+        return page(request, "error.html", message="세션이 만료되었습니다.")
+    try:
+        session.store().remove_access_key(access_key)
+        session.flash = "접근 키를 삭제했습니다."
+    except StoreError as exc:
+        session.flash = str(exc)
+    return RedirectResponse(
+        f"{BASE_PATH}/people/user/{quote(name)}?tab=account", status_code=303
+    )
+
+
+@app.post("/people/group/{name}/members")
+async def set_members(request: Request, name: str):
+    session = current(request)
+    if session is None:
+        return need_login(request)
+    form = await request.form()
+    if not check_csrf(request, str(form.get("csrf", ""))):
+        return page(request, "error.html", message="세션이 만료되었습니다.")
+    try:
+        session.store().set_group_members(name, [str(v) for v in form.getlist("members")])
+        session.flash = "구성원을 바꿨습니다."
+    except StoreError as exc:
+        session.flash = str(exc)
+    return RedirectResponse(
+        f"{BASE_PATH}/people/group/{quote(name)}?tab=account", status_code=303
+    )
+
+
+# ── usage ────────────────────────────────────────────────────────────────
+@app.get("/usage", response_class=HTMLResponse)
+def usage(request: Request, bucket: str = ""):
+    session = current(request)
+    if session is None:
+        return need_login(request)
+    store = session.store()
+    try:
+        raw = store.usage()
+        buckets = store.buckets()
+    except StoreError as exc:
+        return page(request, "error.html", message=str(exc))
+    per_bucket = raw.get("bucketsUsageInfo", {}) or {}
+    rows = sorted(
+        (
+            {
+                "bucket": b,
+                "size": (per_bucket.get(b) or {}).get("size", 0),
+                "objects": (per_bucket.get(b) or {}).get("objectsCount", 0),
+            }
+            for b in buckets
+        ),
+        key=lambda r: -r["size"],
+    )
+    folders = []
+    if bucket:
+        try:
+            for f in store.folders(bucket):
+                count, size = store.folder_stats(bucket, f)
+                folders.append({"prefix": f, "objects": count, "size": size})
+        except StoreError as exc:
+            return page(request, "error.html", message=str(exc))
+        folders.sort(key=lambda r: -r["size"])
+    return page(
+        request,
+        "usage.html",
+        rows=rows,
+        total=sum(r["size"] for r in rows),
+        bucket=bucket,
+        folders=folders,
+        scanned_at=raw.get("lastUpdate", ""),
+    )
+
+
+# ── advanced: read-only, for explaining things ───────────────────────────
+@app.get("/advanced", response_class=HTMLResponse)
+def advanced(request: Request, policy: str = ""):
+    session = current(request)
+    if session is None:
+        return need_login(request)
+    store = session.store()
+    try:
+        unmanaged = store.unmanaged_policies()
+        doc = store.policy_doc(policy) if policy else None
+        users = store.users()
+        stale = []
+        for u in users:
+            for k in store.access_keys(u.name):
+                stale.append({"user": u.name, **k})
+    except StoreError as exc:
+        return page(request, "error.html", message=str(exc))
+    return page(
+        request,
+        "advanced.html",
+        unmanaged=unmanaged,
+        policy=policy,
+        doc=json.dumps(doc, indent=2, ensure_ascii=False) if doc else "",
+        keys=stale,
+    )
+
+
+@app.get("/people/{kind}/{name}/policy", response_class=HTMLResponse)
+def show_policy(request: Request, kind: str, name: str):
+    """The generated document, for when somebody has to see it."""
+    session = current(request)
+    if session is None:
+        return need_login(request)
+    store = session.store()
+    try:
+        subject = store.subject(kind, name)
+        spec = store.access_of(subject)
+        doc = build_policy(spec) if spec.grants else None
+    except (StoreError, PolicyError):
+        doc = None
+    return page(
+        request,
+        "policy.html",
+        subject=subject,
+        doc=json.dumps(doc, indent=2, ensure_ascii=False) if doc else "",
+    )
+
+
+@app.get("/healthz")
+def healthz() -> Response:
+    return Response("ok", media_type="text/plain")

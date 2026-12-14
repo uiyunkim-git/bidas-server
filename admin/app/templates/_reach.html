@@ -1,0 +1,60 @@
+<div class="card">
+  <header>이 {{ '그룹' if subject.kind == 'group' else '사람' }}이 실제로 접근할 수 있는 곳</header>
+  <table>
+    <tr><th>경로</th><th>권한</th><th>출처</th></tr>
+    {% for r in resolved %}
+    <tr>
+      <td class="mono">{{ r.path }}{% if r.browsable %} <span class="pill off" title="폴더 이름이 보입니다">목록 공개</span>{% endif %}</td>
+      <td><span class="pill {{ r.level }}">{{ '읽기+쓰기' if r.level == 'write' else '읽기' }}</span></td>
+      <td class="muted">{{ r.via }}</td>
+    </tr>
+    {% else %}
+    <tr><td colspan="3" class="muted">아직 아무 곳도 접근할 수 없습니다. ‘폴더 권한’ 탭에서 정해 주세요.</td></tr>
+    {% endfor %}
+  </table>
+</div>
+
+{% if resolved %}
+{% set writable = resolved | selectattr('level', 'equalto', 'write') | list %}
+<div class="card">
+  <header>이 사람에게 그대로 보내 주면 되는 안내</header>
+  <div class="body">
+    <p class="muted">한 번만 등록하면 됩니다. 비밀번호는 발급한 것을 넣어 주세요.</p>
+    <div class="copy"><code>mc alias set bidas {{ s3_public }} {{ subject.name }} &lt;비밀번호&gt;</code>
+      <button class="btn small" type="button" data-copy>복사</button></div>
+    <div class="copy"><code>rclone config create bidas s3 provider Minio endpoint {{ s3_public }} access_key_id {{ subject.name }} secret_access_key &lt;비밀번호&gt;{% if writable %} no_check_bucket true{% endif %}</code>
+      <button class="btn small" type="button" data-copy>복사</button></div>
+
+    <h2>받기</h2>
+    {% for r in resolved %}
+    <div class="copy"><code>mc ls --recursive bidas/{{ r.path }}</code>
+      <button class="btn small" type="button" data-copy>복사</button></div>
+    <div class="copy"><code>rclone copy bidas:{{ r.path }} ./{{ r.prefix.rstrip('/').split('/')|last or r.bucket }} -P</code>
+      <button class="btn small" type="button" data-copy>복사</button></div>
+    {% endfor %}
+
+    {% if writable %}
+    <h2>올리기</h2>
+    {% for r in writable %}
+    <div class="copy"><code>mc mirror ./내폴더/ bidas/{{ r.path }}</code>
+      <button class="btn small" type="button" data-copy>복사</button></div>
+    <div class="copy"><code>rclone copy ./내폴더 bidas:{{ r.path }} -P --transfers 16</code>
+      <button class="btn small" type="button" data-copy>복사</button></div>
+    {% endfor %}
+    <div class="note">rclone으로 올리려면 <code>no_check_bucket true</code>가 반드시 있어야 합니다.
+      없으면 rclone이 업로드 전에 버킷을 만들려 하고, 폴더 권한에는 버킷 생성 권한이 없어서
+      <code>CreateBucket 403</code>으로 실패합니다.</div>
+    {% endif %}
+
+    {% if root_blocked %}
+    <div class="note info">{{ root_blocked|join(', ') }} 는 버킷 루트 조회
+      (<code>mc ls bidas/{{ root_blocked[0] }}</code>)가 거절됩니다 — 폴더 단위로만 권한이 있기 때문입니다.
+      위처럼 폴더 경로까지 적어 주세요. 루트가 열리게 하려면 ‘폴더 권한’ 탭의 고급에서 켤 수 있습니다.</div>
+    {% endif %}
+  </div>
+</div>
+{% endif %}
+
+<p class="muted" style="margin-top:14px">
+  <a href="{{ base }}/people/{{ subject.kind }}/{{ quote(subject.name) }}/policy">이 설정이 만든 MinIO 정책 보기</a>
+</p>

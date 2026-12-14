@@ -81,6 +81,30 @@ services:
     networks: [bidas]
     logging: *logging
 
+  # ── Access manager: folder permissions without writing policy JSON ─
+  # Only starts with COMPOSE_PROFILES=manage, and the proxy only routes to it
+  # with BIDAS_MANAGE=true. Both live in .env, next to each other.
+  manage:
+    build:
+      context: ./admin
+    image: bidas-manage:local
+    container_name: bidas-manage
+    restart: unless-stopped
+    profiles: ["manage"]
+    depends_on:
+      minio: { condition: service_healthy }
+    environment:
+      MINIO_ENDPOINT: minio:9000
+      MINIO_SECURE: "false"
+      # The public prefix. The proxy strips it before the request arrives, and
+      # the app writes it back onto every link, so these two must agree.
+      ADMIN_BASE_PATH: ${BIDAS_MANAGE_PATH:-/manage}
+      # What goes into the mc / rclone commands the screens hand out.
+      S3_PUBLIC_ENDPOINT: ${BIDAS_S3_PUBLIC_ENDPOINT:-${PUBLIC_URL}}
+      ADMIN_SITE_NAME: ${BIDAS_SITE_NAME:-BIDAS}
+    networks: [bidas]
+    logging: *logging
+
   # ── Static half: the website, and the one thing HAProxy cannot do ──
   # HAProxy has no static file server and no response-body rewriting, so
   # serving ./overlay over ./web and injecting the integration script stay
@@ -115,6 +139,9 @@ services:
       BIDAS_LIMIT_UPLOAD_RATE: ${BIDAS_LIMIT_UPLOAD_RATE:-}
       BIDAS_ADMIN_PATH: ${BIDAS_ADMIN_PATH:-/admin/}
       BIDAS_ADMIN_ALLOW: ${BIDAS_ADMIN_ALLOW:-143.248.0.0/16}
+      # The access manager shares the admin GUI's network restriction.
+      BIDAS_MANAGE: ${BIDAS_MANAGE:-false}
+      BIDAS_MANAGE_PATH: ${BIDAS_MANAGE_PATH:-/manage}
     ports:
       # Web site, embedded data browser, MinIO console, direct object URLs
       - "${BIDAS_HTTP_PORT}:80"

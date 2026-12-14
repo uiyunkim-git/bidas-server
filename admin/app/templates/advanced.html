@@ -1,0 +1,40 @@
+{% extends "base.html" %}
+{% set nav = 'advanced' %}
+{% block title %}고급{% endblock %}
+{% block body %}
+<h1>고급</h1>
+<p class="lede">읽기 전용입니다. 여기서는 아무것도 바뀌지 않습니다.</p>
+
+<div class="card">
+  <header>이 도구가 만들지 않은 정책</header>
+  <table>
+    <tr><th>이름</th><th></th></tr>
+    {% for name, _doc in unmanaged.items() %}
+    <tr><td class="mono">{{ name }}</td>
+      <td class="right"><a class="btn small" href="{{ base }}/advanced?policy={{ quote(name) }}">내용 보기</a></td></tr>
+    {% else %}
+    <tr><td colspan="2" class="muted">직접 만든 정책이 없습니다.</td></tr>
+    {% endfor %}
+  </table>
+  <div class="body"><div class="note">이런 정책은 폴더 표로 옮길 수 없는 내용을 담고 있을 수 있어 그대로 둡니다.
+    폴더 표에서 저장해도 이 정책들은 건드리지 않습니다.</div></div>
+</div>
+
+{% if doc %}
+<h2>{{ policy }}</h2>
+<div class="card"><pre class="doc">{{ doc }}</pre></div>
+{% endif %}
+
+<div class="card">
+  <header>발급된 접근 키 전체</header>
+  <table>
+    <tr><th>사용자</th><th>키</th><th>만료</th></tr>
+    {% for k in keys %}
+    <tr><td>{{ k.user }}</td><td class="mono">{{ k.accessKey }}</td>
+      <td class="muted">{{ k.expiration if k.expiration and not k.expiration.startswith('1970') else '없음' }}</td></tr>
+    {% else %}
+    <tr><td colspan="3" class="muted">없습니다.</td></tr>
+    {% endfor %}
+  </table>
+</div>
+{% endblock %}

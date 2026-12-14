@@ -1,0 +1,7 @@
+{% extends "base.html" %}
+{% block title %}문제가 생겼습니다{% endblock %}
+{% block body %}
+<h1>문제가 생겼습니다</h1>
+<div class="card"><div class="body"><p class="bad">{{ message }}</p>
+<p class="muted">MinIO가 거절한 내용을 그대로 옮긴 것입니다. 다시 시도하거나 <a href="{{ base }}/people">사람 목록</a>으로 돌아가세요.</p></div></div>
+{% endblock %}

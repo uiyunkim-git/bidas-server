@@ -1,0 +1,2 @@
+{% import "_macros.html" as m with context %}
+{% for node in nodes %}{{ m.row(node, subject_kind, subject_name, base) }}{% endfor %}

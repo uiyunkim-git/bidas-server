@@ -10,8 +10,9 @@ data/
 overlay/minio.json
 
 # ── Fetched, not tracked ─────────────────────────────────────────────────
-# upstream site; run ./scripts/update-web.sh
-web/
+# upstream site; run ./scripts/update-web.sh. Anchored: an unanchored "web/"
+# also swallows test/web/, the stand-in page the test stack serves.
+/web/
 # MinIO client binary (~30 MB)
 scripts/mc
 scripts/mc.download
@@ -25,6 +26,15 @@ seed/**/*.bam
 seed/**/*.cram
 seed/**/*.vcf.gz
 seed/**/*.xlsx
+
+# ── Test stack: generated credentials and test output ───────────────────
+test/.env.test
+test/out/
+
+# ── Python ──────────────────────────────────────────────────────────────
+__pycache__/
+*.pyc
+.pytest_cache/
 
 # ── OS / editor cruft ────────────────────────────────────────────────────
 .DS_Store

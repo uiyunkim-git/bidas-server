@@ -1,0 +1,101 @@
+# A throwaway copy of the stack, for developing the access manager.
+#
+# It is deliberately NOT an override of docker-compose.yml: its own MinIO, its
+# own volume, its own project name, published on loopback only. Nothing here
+# can reach the live deployment's data, and `docker compose -f this down -v`
+# takes all of it away again.
+#
+#   docker compose -f docker-compose.test.yml --env-file test/.env.test up -d --build
+#   test/seed.sh            # buckets and folders shaped like the real ones
+#   test/run-tests.sh       # mc / rclone / boto3 against every grant shape
+#
+# Ports: 14550 site+manager, 14551 raw S3. See test/README.md.
+name: bidas-test
+
+services:
+  minio:
+    image: ${MINIO_IMAGE:-minio/minio:latest}
+    container_name: bidas-test-minio
+    command: server /data --address ":9000" --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD}
+      MINIO_REGION: ${MINIO_REGION:-us-east-1}
+      MINIO_BROWSER_REDIRECT_URL: http://localhost:${BIDAS_HTTP_PORT}/minio
+    volumes:
+      - test-data:/data
+    networks: [bidas]
+    healthcheck:
+      test: ["CMD", "mc", "ready", "local"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+      start_period: 5s
+
+  manage:
+    build:
+      context: ./admin
+    image: bidas-manage:local
+    container_name: bidas-test-manage
+    depends_on:
+      minio: { condition: service_healthy }
+    environment:
+      MINIO_ENDPOINT: minio:9000
+      MINIO_SECURE: "false"
+      # The public prefix. The proxy strips it; the app puts it back on every
+      # link it writes, so the two have to agree.
+      ADMIN_BASE_PATH: ${BIDAS_MANAGE_PATH:-/manage}
+      S3_PUBLIC_ENDPOINT: ${S3_PUBLIC_ENDPOINT:-http://localhost:14550}
+      ADMIN_SITE_NAME: ${ADMIN_SITE_NAME:-BIDAS (테스트)}
+    networks: [bidas]
+
+  console:
+    image: ${CONSOLE_IMAGE:-ghcr.io/georgmangold/console:v1.9.1}
+    container_name: bidas-test-console
+    depends_on:
+      minio: { condition: service_healthy }
+    environment:
+      CONSOLE_MINIO_SERVER: http://minio:9000
+      CONSOLE_SUBPATH: /admin/
+    networks: [bidas]
+
+  static:
+    build:
+      context: ./static
+    image: bidas-static:local
+    container_name: bidas-test-static
+    volumes:
+      # Bind mounts are resolved by the Docker daemon, which may not see this
+      # checkout at the same path the compose file lives at (a dev container
+      # with the daemon on the host). BIDAS_HOST_ROOT says where the repo is
+      # from the daemon's point of view; it defaults to "." for the normal case.
+      - ${BIDAS_HOST_ROOT:-.}/test/web:/srv/web:ro
+      - ${BIDAS_HOST_ROOT:-.}/overlay:/srv/overlay:ro
+    networks: [bidas]
+
+  proxy:
+    build:
+      context: ./proxy
+    image: bidas-proxy:local
+    container_name: bidas-test-proxy
+    depends_on: [minio, static, console, manage]
+    environment:
+      BIDAS_PUBLIC_BUCKETS: ""
+      BIDAS_ADMIN_PATH: /admin/
+      # Wide open: this stack only listens on loopback, and the point of the
+      # test is the application, not the network restriction (which has its
+      # own check in test/run-tests.sh).
+      BIDAS_ADMIN_ALLOW: 0.0.0.0/0
+      BIDAS_MANAGE: "true"
+      BIDAS_MANAGE_PATH: ${BIDAS_MANAGE_PATH:-/manage}
+    ports:
+      - "127.0.0.1:${BIDAS_HTTP_PORT}:80"
+      - "127.0.0.1:${BIDAS_S3_PORT}:9000"
+    networks: [bidas]
+
+volumes:
+  test-data:
+
+networks:
+  bidas:
+    driver: bridge

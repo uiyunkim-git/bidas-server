@@ -1,0 +1,16 @@
+{% extends "base.html" %}
+{% set nav = 'people' %}
+{% block title %}접근 키 발급{% endblock %}
+{% block body %}
+<h1>접근 키를 만들었습니다</h1>
+<p class="lede">비밀 키는 지금 이 화면에서만 볼 수 있습니다. 창을 닫으면 다시 볼 수 없습니다.</p>
+<div class="card"><div class="body">
+  <div class="copy"><code>{{ created.accessKey }}</code><button class="btn small" type="button" data-copy>복사</button></div>
+  <div class="copy"><code>{{ created.secretKey }}</code><button class="btn small" type="button" data-copy>복사</button></div>
+  <h2>{{ subject.name }}에게 보낼 등록 명령</h2>
+  <div class="copy"><code>mc alias set bidas {{ s3_public }} {{ created.accessKey }} {{ created.secretKey }}</code>
+    <button class="btn small" type="button" data-copy>복사</button></div>
+  <div class="note">이 키는 {{ subject.name }}과(와) 똑같은 폴더 권한만 갖습니다. 권한을 바꾸면 키에도 바로 반영됩니다.</div>
+  <div class="actions"><a class="btn primary" href="{{ base }}/people/user/{{ quote(subject.name) }}?tab=account">확인했습니다</a></div>
+</div></div>
+{% endblock %}

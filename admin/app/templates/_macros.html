@@ -1,0 +1,40 @@
+{% macro seg(node) %}
+  {# A row that only has a level because an ancestor granted one has *no* own
+     grant, so nothing in its control is selected. Checking "없음" there would
+     read as "this person cannot get in", which would be a lie. #}
+  {% set own = '' if (node.level == 'none' and node.inherited) else node.level %}
+  <span class="seg{{ ' inherited' if not own and node.inherited else '' }}">
+    {% for value, label in LEVELS %}
+      {% set rid = node.field ~ '-' ~ value %}
+      <input type="radio" id="{{ rid }}" name="{{ node.field }}" value="{{ value }}"
+             {% if own == value %}checked{% endif %}>
+      <label for="{{ rid }}">{{ label }}</label>
+    {% endfor %}
+  </span>
+{% endmacro %}
+
+{% macro row(node, kind, name, base) %}
+<tr data-path="{{ node.bucket }}/{{ node.prefix }}" data-depth="{{ node.depth }}"
+    {% if not node.prefix %}class="bucket-row"{% endif %}>
+  <td class="name" style="padding-left:{{ 12 + node.depth * 18 }}px">
+    <span class="folder">
+      <a class="twisty" role="button" aria-expanded="{{ 'true' if node.loaded else 'false' }}"
+         href="{{ base }}/people/{{ kind }}/{{ name }}?expand={{ node.bucket }}/{{ node.prefix }}"
+         data-load="{{ base }}/tree/{{ kind }}/{{ name }}?bucket={{ node.bucket }}&amp;prefix={{ node.prefix }}"
+         title="하위 폴더 보기"><span class="chev">▶</span></a>
+      <span class="label">{{ node.label }}{% if node.prefix %}/{% endif %}</span>
+    </span>
+  </td>
+  <td class="control right">
+    {% if node.inherited and node.level == 'none' %}
+      <span class="pill {{ node.inherited.level }}"
+            title="상위 {{ node.inherited.label }} 에서 받은 권한입니다. 여기서 줄일 수는 없습니다.">
+        상속 {{ '읽기+쓰기' if node.inherited.level == 'write' else '읽기' }}</span>
+    {% endif %}
+    {{ seg(node) }}
+  </td>
+</tr>
+{% if node.children %}
+  {% for kid in node.children %}{{ row(kid, kind, name, base) }}{% endfor %}
+{% endif %}
+{% endmacro %}

@@ -1,0 +1,30 @@
+{% extends "base.html" %}
+{% set nav = 'people' %}
+{% block title %}{{ '그룹' if kind == 'group' else '사용자' }} 만들기{% endblock %}
+{% block body %}
+<h1>{{ '그룹' if kind == 'group' else '사용자' }} 만들기</h1>
+<p class="lede">만든 다음 바로 폴더 권한 화면으로 넘어갑니다.</p>
+<div class="card"><div class="body">
+  {% if error %}<div class="flash bad">{{ error }}</div>{% endif %}
+  <form method="post" action="{{ base }}/people/new">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="kind" value="{{ kind }}">
+    <label class="field"><span>이름</span>
+      <input type="text" name="name" required {% if kind == 'user' %}minlength="3" maxlength="20"{% endif %}>
+      <div class="hint">{% if kind == 'user' %}3~20자. 로그인 아이디이자 S3 접근 키가 됩니다.{% else %}예: 2026-우울증-코호트{% endif %}</div></label>
+    {% if kind == 'user' %}
+    <label class="field"><span>비밀번호</span>
+      <input type="text" name="password" minlength="8" maxlength="40" required>
+      <div class="hint">8~40자. 화면에 보이는 그대로 본인에게 전달하세요.</div></label>
+    {% else %}
+    <label class="field"><span>구성원</span>
+      <select name="members" multiple size="10" required>
+        {% for u in users %}<option value="{{ u }}">{{ u }}</option>{% endfor %}
+      </select>
+      <div class="hint">최소 한 명이 필요합니다. 나중에 바꿀 수 있습니다.</div></label>
+    {% endif %}
+    <div class="actions"><button class="btn primary" type="submit">만들기</button>
+      <a class="btn" href="{{ base }}/people">취소</a></div>
+  </form>
+</div></div>
+{% endblock %}
