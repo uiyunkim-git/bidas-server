@@ -3,7 +3,17 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="color-scheme" content="light">
+<meta name="color-scheme" content="light dark">
+<script>
+  /* Before first paint, so a dark-theme reload never flashes white. */
+  (function () {
+    try {
+      var t = localStorage.getItem("bidas.manage.theme");
+      if (!t) t = matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+      document.documentElement.setAttribute("data-theme", t);
+    } catch (e) {}
+  })();
+</script>
 <title>{% block title %}접근 관리{% endblock %} · {{ site_name }}</title>
 <link rel="stylesheet" href="{{ base }}/static/app.css">
 </head>
@@ -25,6 +35,13 @@
         {{ i.icon('folder') }}파일</a>
       <a href="{{ base }}/settings" {% if nav == 'settings' %}aria-current="page"{% endif %}>
         {{ i.icon('sliders') }}설정</a>
+
+      {#  The generic console, for the few things this screen deliberately
+          does not do -- replication, lifecycle, events. Same origin, same
+          sign-in, so it is one step away rather than a different product. #}
+      {% if console %}
+      <a href="{{ console }}/" class="out">{{ i.icon('bucket') }}MinIO 콘솔{{ i.icon('external', 'ext') }}</a>
+      {% endif %}
     </nav>
 
     <footer>
@@ -42,14 +59,29 @@
         {% block crumb %}{% endblock %}
         <h1>{% block heading %}{{ self.title() }}{% endblock %}</h1>
       </div>
-      <div class="acts">{% block acts %}{% endblock %}</div>
+      <div class="acts">{% block acts %}{% endblock %}
+        {% if session %}
+        <button class="theme-btn" type="button" id="theme" title="밝게 / 어둡게"
+                aria-label="밝게 / 어둡게 바꾸기">{{ i.icon('sun') }}{{ i.icon('moon') }}</button>
+        {% endif %}
+      </div>
     </div>
     <div class="wrap">
-      {% if flash %}<div class="flash {{ 'bad' if '못' in flash or '없습니다' in flash else '' }}">{{ flash }}</div>{% endif %}
+      {#  The flash is handed to the page as data and raised as a toast, so a
+          result does not push the screen around the moment it arrives.  #}
+      {% if flash %}
+      <div id="flash" hidden
+           data-kind="{{ 'bad' if '못' in flash or '없습니다' in flash or '않았습니다' in flash else 'ok' }}">{{ flash }}</div>
+      {% endif %}
       {% block body %}{% endblock %}
     </div>
   </main>
 </div>
 <script src="{{ base }}/static/app.js"></script>
+<div class="toasts" id="toasts" role="status" aria-live="polite"></div>
+<template id="tpl-toast">
+  <div class="toast"><span class="ic"></span><span class="msg"></span>
+    <button class="x" type="button" aria-label="닫기">&times;</button></div>
+</template>
 </body>
 </html>

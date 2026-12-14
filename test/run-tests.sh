@@ -12,6 +12,6 @@ docker build -q -t bidas-test-harness:local ./test/harness >/dev/null
 exec docker run --rm --network "${COMPOSE_NET:-bidas-test_bidas}" \
     -e MINIO_ROOT_USER="$MINIO_ROOT_USER" \
     -e MINIO_ROOT_PASSWORD="$MINIO_ROOT_PASSWORD" \
-    -e MANAGE_URL="http://proxy${BIDAS_MANAGE_PATH:-/manage}" \
+    -e MANAGE_URL="http://proxy${BIDAS_ADMIN_PATH:-/admin}" \
     -e S3_URL="http://minio:9000" \
     bidas-test-harness:local "$@"

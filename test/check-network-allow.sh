@@ -1,7 +1,7 @@
 #!/bin/sh
 # The access manager is only as private as the proxy rule in front of it.
 # Starts a second proxy with a restrictive BIDAS_ADMIN_ALLOW and checks that
-# /manage/ is refused from outside it - assets and API included, and before
+# /admin/ is refused from outside it - assets and API included, and before
 # the login form is ever served.
 set -eu
 cd "$(dirname "$0")/.."
@@ -17,7 +17,7 @@ docker run -d --name "$NAME" --network "$NET" \
     -e BIDAS_ADMIN_PATH=/admin/ \
     -e BIDAS_ADMIN_ALLOW=10.0.0.0/8 \
     -e BIDAS_MANAGE=true \
-    -e BIDAS_MANAGE_PATH="${BIDAS_MANAGE_PATH:-/manage}" \
+    -e BIDAS_ADMIN_PATH="${BIDAS_ADMIN_PATH:-/admin}" \
     bidas-proxy:local >/dev/null
 sleep 3
 
@@ -34,8 +34,8 @@ probe() {   # probe <label> <path> <xff> <expected status>
     fi
 }
 
-MP="${BIDAS_MANAGE_PATH:-/manage}"
-echo "허용 대역 밖에서는 /manage/ 에 닿을 수 없다  (allow 10.0.0.0/8)"
+MP="${BIDAS_ADMIN_PATH:-/admin}"
+echo "허용 대역 밖에서는 /admin/ 에 닿을 수 없다  (allow 10.0.0.0/8)"
 probe "로그인 화면"        "$MP/login"          "203.0.113.9" 403
 probe "정적 파일"          "$MP/static/app.css" "203.0.113.9" 403
 probe "사람 목록"          "$MP/people"         "203.0.113.9" 403

@@ -1,166 +1,152 @@
 {% extends "base.html" %}
 {% import "_icons.html" as i %}
 {% set nav = 'files' %}
-{% block title %}{{ bucket }}{% endblock %}
+{% block title %}{{ crumbs[-1].label }}{% endblock %}
 {% macro human(n) %}{% if n >= 1099511627776 %}{{ '%.1f'|format(n / 1099511627776) }} TiB{% elif n >= 1073741824 %}{{ '%.1f'|format(n / 1073741824) }} GiB{% elif n >= 1048576 %}{{ '%.1f'|format(n / 1048576) }} MiB{% elif n >= 1024 %}{{ '%.0f'|format(n / 1024) }} KiB{% else %}{{ n }} B{% endif %}{% endmacro %}
+{% set here = base ~ '/files/' ~ quote(bucket) %}
+{% macro sorter(col, label, cls='') %}
+  {% set now = (dir == 'asc' and sort == col) %}
+  <th class="sortable {{ cls }}" {% if sort == col %}aria-sort="{{ 'ascending' if dir == 'asc' else 'descending' }}"{% endif %}>
+    <a href="{{ here }}?prefix={{ quote(prefix) }}&amp;sort={{ col }}&amp;dir={{ 'desc' if now else 'asc' }}">{{ label }}{{ i.icon('sort') }}</a>
+  </th>
+{% endmacro %}
 
 {% block crumb %}
 <div class="crumb">
   <a href="{{ base }}/files">파일</a>
-  {% for c in crumbs %}{{ i.icon('chevron') }}<a href="{{ base }}/files/{{ quote(bucket) }}?prefix={{ quote(c.prefix) }}">{{ c.label }}</a>{% endfor %}
+  {% for c in crumbs %}{{ i.icon('chevron') }}<a href="{{ here }}?prefix={{ quote(c.prefix) }}">{{ c.label }}</a>{% endfor %}
 </div>
 {% endblock %}
 
 {% block heading %}{{ crumbs[-1].label }}
-  <span class="sub">{{ folders|length }}개 폴더 · {{ objects|length }}개 파일{% if next_after %} 이상{% endif %}</span>
+  <span class="sub">폴더 {{ folders|length }} · 파일 {{ objects|length }}{% if next_after %}+{% endif %}</span>
+  {% if not prefix %}
+    {% if settings.versioning %}<span class="chip on">{{ i.icon('tick') }}버전 관리</span>
+    {% else %}<span class="chip warn">{{ i.icon('alert') }}버전 관리 꺼짐</span>{% endif %}
+    {% if settings.quota %}<span class="chip">제한 {{ human(settings.quota) }}</span>{% endif %}
+  {% endif %}
 {% endblock %}
 
 {% block acts %}
-  <a class="btn" href="{{ base }}/files/{{ quote(bucket) }}/grant?prefix={{ quote(prefix) }}">
-    {{ i.icon('shield') }}이 폴더 권한</a>
+  <a class="btn" href="{{ here }}/grant?prefix={{ quote(prefix) }}">{{ i.icon('shield') }}권한</a>
   <button class="btn" type="button" data-open="newfolder">{{ i.icon('plus') }}새 폴더</button>
   <button class="btn primary" type="button" data-open="upload">{{ i.icon('upload') }}올리기</button>
+  {% if not prefix %}
+  <button class="btn ghost" type="button" data-open="bucketcfg"
+          title="버킷 설정">{{ i.icon('sliders') }}</button>
+  {% endif %}
 {% endblock %}
 
 {% block body %}
-<div class="card">
-  <table class="rows files-table">
-    <thead><tr><th>이름</th><th class="right">크기</th><th>수정</th><th class="right"></th></tr></thead>
-    <tbody>
-    {% if prefix %}
-    {% set up = crumbs[-2].prefix %}
-    <tr>
-      <td colspan="4" class="name-cell">
-        <a href="{{ base }}/files/{{ quote(bucket) }}?prefix={{ quote(up) }}" class="up">
-          {{ i.icon('arrow-up', 'ico') }}상위 폴더</a>
-      </td>
-    </tr>
-    {% endif %}
+<div class="card" id="explorer"
+     data-bulk="{{ here }}/bulk" data-stat="{{ here }}/stat"
+     data-share="{{ here }}/share" data-preview="{{ here }}/preview"
+     data-bucket="{{ bucket }}" data-prefix="{{ prefix }}" data-csrf="{{ csrf }}">
 
-    {% for f in folders %}
-    <tr>
-      <td class="name-cell">
-        <a href="{{ base }}/files/{{ quote(bucket) }}?prefix={{ quote(f.prefix) }}">
-          {{ i.icon('folder', 'ico folder') }}{{ f.name }}</a>
-      </td>
-      <td class="right muted">—</td>
-      <td class="muted">—</td>
-      <td class="right nowrap">
-        <a class="btn small ghost" href="{{ base }}/files/{{ quote(bucket) }}/grant?prefix={{ quote(f.prefix) }}"
-           title="이 폴더에 권한 주기">{{ i.icon('shield') }}</a>
-        <button class="btn small ghost" type="button" title="이름 바꾸기"
-                data-rename="{{ f.prefix }}" data-leaf="{{ f.name }}" data-kind="folder">{{ i.icon('pencil') }}</button>
-        <button class="btn small ghost danger" type="button" title="지우기"
-                data-delete="{{ f.prefix }}" data-leaf="{{ f.name }}" data-kind="folder">{{ i.icon('trash') }}</button>
-      </td>
-    </tr>
-    {% endfor %}
+  <div class="toolbar">
+    <form class="search" method="get" action="{{ here }}/search">
+      <input type="hidden" name="prefix" value="{{ prefix }}">
+      {{ i.icon('search') }}
+      <input class="plain" type="search" name="q" id="q" autocomplete="off"
+             placeholder="이 안에서 파일 이름 찾기" aria-label="파일 이름 찾기">
+      <span class="kbd">/</span>
+    </form>
+    <span class="sep" aria-hidden="true"></span>
+    <span class="muted" style="font-size:12.5px">
+      {% if next_after %}첫 {{ folders|length + objects|length }}개{% else %}전부{% endif %} 보는 중 · 정렬은 이 목록 안에서만 적용됩니다
+    </span>
+  </div>
 
-    {% for o in objects %}
-    <tr>
-      <td class="name-cell">
-        <a href="{{ base }}/files/{{ quote(bucket) }}/download?key={{ quote(o.key) }}">
-          {{ i.icon('file', 'ico') }}{{ o.name }}</a>
-      </td>
-      <td class="right num">{{ human(o.size) }}</td>
-      <td class="muted num">{{ o.modified.strftime('%Y-%m-%d %H:%M') if o.modified else '—' }}</td>
-      <td class="right nowrap">
-        <a class="btn small ghost" title="내려받기"
-           href="{{ base }}/files/{{ quote(bucket) }}/download?key={{ quote(o.key) }}">{{ i.icon('download') }}</a>
-        <button class="btn small ghost" type="button" title="이름 바꾸기"
-                data-rename="{{ o.key }}" data-leaf="{{ o.name }}" data-kind="file">{{ i.icon('pencil') }}</button>
-        <button class="btn small ghost danger" type="button" title="지우기"
-                data-delete="{{ o.key }}" data-leaf="{{ o.name }}" data-kind="file">{{ i.icon('trash') }}</button>
-      </td>
-    </tr>
-    {% endfor %}
+  <form method="post" action="{{ here }}/bulk" id="bulkform">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="prefix" value="{{ prefix }}">
+    <input type="hidden" name="action" value="">
+    <input type="hidden" name="target" value="">
+    <input type="hidden" name="confirm" value="">
 
-    {% if not folders and not objects %}
-    <tr><td colspan="4"><div class="empty">
-      <strong>빈 폴더입니다</strong>
-      오른쪽 위 ‘올리기’로 파일을 넣거나 ‘새 폴더’를 만드세요.</div></td></tr>
-    {% endif %}
-    </tbody>
-  </table>
+    <div class="picked-bar" id="pickedbar">
+      <b><span id="pickcount">0</span>개</b> 선택함
+      <button class="btn small" type="button" id="pick-move">{{ i.icon('move') }}옮기기</button>
+      <button class="btn small danger" type="button" id="pick-del">{{ i.icon('trash') }}지우기</button>
+      <button class="btn small ghost" type="button" id="pick-none">선택 해제</button>
+    </div>
+
+    <table class="rows files-table">
+      <thead><tr>
+        <th class="pick"><input type="checkbox" class="box" id="pickall" aria-label="전부 선택"></th>
+        {{ sorter('name', '이름', 'col-grow') }}
+        {{ sorter('size', '크기', 'right') }}
+        {{ sorter('date', '수정') }}
+        <th class="right"><span class="vh">동작</span></th>
+      </tr></thead>
+      <tbody>
+      {% if prefix %}
+      <tr>
+        <td colspan="5" class="name-cell">
+          <a href="{{ here }}?prefix={{ quote(crumbs[-2].prefix) }}" class="up">
+            {{ i.icon('arrow-up', 'ico') }}상위 폴더</a>
+        </td>
+      </tr>
+      {% endif %}
+
+      {% for f in folders %}
+      <tr>
+        <td class="pick"><input type="checkbox" class="box" name="keys" value="{{ f.prefix }}"
+                                aria-label="{{ f.name }} 선택"></td>
+        <td class="name-cell">
+          <a href="{{ here }}?prefix={{ quote(f.prefix) }}">{{ i.icon('folder', 'ico folder') }}{{ f.name }}</a>
+        </td>
+        <td class="right muted">—</td>
+        <td class="muted">—</td>
+        <td class="right nowrap">
+          <a class="btn small ghost" href="{{ here }}/grant?prefix={{ quote(f.prefix) }}"
+             title="이 폴더에 권한 주기">{{ i.icon('shield') }}</a>
+          <button class="btn small ghost" type="button" title="이름 바꾸기"
+                  data-rename="{{ f.prefix }}" data-leaf="{{ f.name }}" data-kind="folder">{{ i.icon('pencil') }}</button>
+          <button class="btn small ghost danger" type="button" title="지우기"
+                  data-delete="{{ f.prefix }}" data-leaf="{{ f.name }}" data-kind="folder">{{ i.icon('trash') }}</button>
+        </td>
+      </tr>
+      {% endfor %}
+
+      {% for o in objects %}
+      <tr>
+        <td class="pick"><input type="checkbox" class="box" name="keys" value="{{ o.key }}"
+                                aria-label="{{ o.name }} 선택"></td>
+        <td class="name-cell">
+          <button class="linklike" type="button" data-preview-key="{{ o.key }}"
+                  title="미리보기">{{ i.icon('file', 'ico') }}{{ o.name }}</button>
+        </td>
+        <td class="right num">{{ human(o.size) }}</td>
+        <td class="muted num">{{ o.modified.strftime('%Y-%m-%d %H:%M') if o.modified else '—' }}</td>
+        <td class="right nowrap">
+          <a class="btn small ghost" title="내려받기"
+             href="{{ here }}/download?key={{ quote(o.key) }}">{{ i.icon('download') }}</a>
+          <button class="btn small ghost" type="button" title="공유 링크 만들기"
+                  data-share-key="{{ o.key }}" data-leaf="{{ o.name }}">{{ i.icon('link') }}</button>
+          <button class="btn small ghost" type="button" title="이름 바꾸기"
+                  data-rename="{{ o.key }}" data-leaf="{{ o.name }}" data-kind="file">{{ i.icon('pencil') }}</button>
+          <button class="btn small ghost danger" type="button" title="지우기"
+                  data-delete="{{ o.key }}" data-leaf="{{ o.name }}" data-kind="file">{{ i.icon('trash') }}</button>
+        </td>
+      </tr>
+      {% endfor %}
+
+      {% if not folders and not objects %}
+      <tr><td colspan="5"><div class="empty">
+        <strong>빈 폴더입니다</strong>
+        오른쪽 위 ‘올리기’로 파일을 넣거나 ‘새 폴더’를 만드세요.</div></td></tr>
+      {% endif %}
+      </tbody>
+    </table>
+  </form>
+
   {% if next_after %}
   <div class="body" style="text-align:center">
-    <a class="btn" href="{{ base }}/files/{{ quote(bucket) }}?prefix={{ quote(prefix) }}&amp;after={{ quote(next_after) }}">다음 300개 더 보기</a>
+    <a class="btn" href="{{ here }}?prefix={{ quote(prefix) }}&amp;after={{ quote(next_after) }}">다음 300개 더 보기</a>
   </div>
   {% endif %}
 </div>
 
-{# ── dialogs ───────────────────────────────────────────────────────── #}
-<dialog id="newfolder">
-  <form method="post" action="{{ base }}/files/{{ quote(bucket) }}/folder">
-    <input type="hidden" name="csrf" value="{{ csrf }}">
-    <input type="hidden" name="prefix" value="{{ prefix }}">
-    <div class="dlg-head"><h2>새 폴더</h2><p class="mono">{{ bucket }}/{{ prefix }}</p></div>
-    <div class="dlg-body">
-      <label class="field"><span>폴더 이름</span>
-        <input type="text" name="name" required autofocus>
-        <div class="hint">S3에는 진짜 폴더가 없어서, 이름 끝에 ‘/’가 붙은 빈 항목을 하나 만듭니다 — 콘솔이 하는 것과 같습니다.</div>
-      </label>
-    </div>
-    <div class="dlg-foot">
-      <button class="btn ghost" type="button" data-close>취소</button>
-      <button class="btn primary" type="submit">만들기</button>
-    </div>
-  </form>
-</dialog>
-
-<dialog id="upload" data-url="{{ base }}/files/{{ quote(bucket) }}/upload-url"
-        data-prefix="{{ prefix }}" data-csrf="{{ csrf }}">
-  <div class="dlg-head"><h2>파일 올리기</h2><p class="mono">{{ bucket }}/{{ prefix }}</p></div>
-  <div class="dlg-body">
-    <div class="drop" id="drop">
-      <input type="file" id="pick" multiple class="vh">
-      <label for="pick"><b>파일을 여기에 끌어다 놓거나 눌러서 고르세요</b></label>
-      <div class="hint">브라우저가 MinIO로 바로 올립니다 — 이 화면을 거치지 않습니다.
-        한 파일이 5&nbsp;GB를 넘으면 <code>rclone</code>을 쓰세요.</div>
-    </div>
-    <ul class="uploads" id="uploads"></ul>
-  </div>
-  <div class="dlg-foot"><button class="btn" type="button" data-close>닫기</button></div>
-</dialog>
-
-<dialog id="renamer">
-  <form method="post" action="{{ base }}/files/{{ quote(bucket) }}/rename">
-    <input type="hidden" name="csrf" value="{{ csrf }}">
-    <input type="hidden" name="prefix" value="{{ prefix }}">
-    <input type="hidden" name="target" value="">
-    <input type="hidden" name="kind" value="">
-    <div class="dlg-head"><h2>이름 바꾸기</h2><p class="mono" data-what></p></div>
-    <div class="dlg-body">
-      <label class="field"><span>새 이름</span>
-        <input type="text" name="name" required></label>
-      <div class="note" data-folder-note hidden>폴더는 안에 있는 파일을 모두 복사한 뒤 원본을 지우는 방식으로 옮깁니다.
-        파일이 많으면 시간이 걸리고, 2,000개가 넘으면 <code>mc mv</code>를 쓰라고 거절합니다.</div>
-    </div>
-    <div class="dlg-foot">
-      <button class="btn ghost" type="button" data-close>취소</button>
-      <button class="btn primary" type="submit">바꾸기</button>
-    </div>
-  </form>
-</dialog>
-
-<dialog id="deleter" data-stat="{{ base }}/files/{{ quote(bucket) }}/stat">
-  <form method="post" action="{{ base }}/files/{{ quote(bucket) }}/delete">
-    <input type="hidden" name="csrf" value="{{ csrf }}">
-    <input type="hidden" name="prefix" value="{{ prefix }}">
-    <input type="hidden" name="target" value="">
-    <input type="hidden" name="kind" value="">
-    <div class="dlg-head"><h2>지우기</h2><p class="mono" data-what></p></div>
-    <div class="dlg-body">
-      <div class="note danger"><b>되돌릴 수 없습니다.</b> 이 저장소에는 버전 관리가 켜져 있지 않아서,
-        지운 파일은 복구할 수 없습니다. <span data-folder-note hidden>폴더를 지우면 그 안의 파일이 모두 사라집니다.</span></div>
-      <p class="tally" data-tally hidden></p>
-      <label class="field"><span>확인을 위해 <b data-leaf></b> 를 그대로 입력하세요</span>
-        <input type="text" name="confirm" required autocomplete="off"></label>
-    </div>
-    <div class="dlg-foot">
-      <button class="btn ghost" type="button" data-close>취소</button>
-      <button class="btn danger" type="submit">지우기</button>
-    </div>
-  </form>
-</dialog>
+{% include "_filedialogs.html" %}
 {% endblock %}

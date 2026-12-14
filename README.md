@@ -105,7 +105,7 @@ is the community fork that kept them, and it runs as its own container here.
 
 | Path | What it is |
 | --- | --- |
-| `/manage/` | **the access manager** — folder-level permissions, see below. Off unless `BIDAS_MANAGE=true` |
+| `/admin/` | **the access manager** — folder-level permissions, see below. Off unless `BIDAS_MANAGE=true` |
 | `/admin/` | users, groups, policies, access keys, settings, monitoring |
 | `/minio/` | MinIO's built-in console — object browser only |
 
@@ -137,7 +137,7 @@ port still gets in.
 > `143.248.0.0/16`. If the upstream proxy can also demand credentials on this
 > path, that is worth doing on top.
 
-### The access manager at `/manage/`
+### The access manager at `/admin/`
 
 The console can only express a permission as a policy document, and a policy
 document has no idea what a folder is. Written by hand that goes wrong in two
@@ -146,7 +146,7 @@ ways, both of which were sitting in this deployment: an unconditioned
 every file name in the bucket; and a resource ARN missing its `*`, so the grant
 covered nothing at all.
 
-`/manage/` is a small app that generates the document instead. It has three
+`/admin/` is a small app that generates the document instead. It has three
 screens:
 
 - **사람과 그룹** — pick a person, tick folders as 없음 / 읽기 / 쓰기, see what
@@ -158,7 +158,13 @@ screens:
   presigned URL and the proxy routes it to MinIO, so a 100 GB download costs
   this process one redirect.
 - **설정** — usage per bucket and per folder, every access key that has been
-  issued, and any policy this tool did not write.
+  issued, any policy this tool did not write, and the way through to the
+  MinIO console for what this screen deliberately leaves out: replication,
+  lifecycle rules, event notifications, encryption.
+
+Buckets are made and removed here too, with versioning and a size quota. A
+file can be shared with somebody who has no account at all: the screen signs
+a URL good for an hour, a day or a week, and for that one object only.
 
 It reads the policies back on every page, so the grid always shows what MinIO
 is really enforcing, and it leaves any policy it did not write alone.
@@ -167,6 +173,11 @@ Deleting is the one thing here that cannot be undone — this deployment has
 versioning off — so a delete asks for the name to be typed back, and a folder
 says how many files and how many bytes are about to go before it will accept
 the confirmation.
+
+`/admin/` is the admin GUI; the generic MinIO console keeps `/minio/` and
+nothing else. There used to be two mounts of that console, at `/admin/` and
+`/minio/`, sharing one `<base href>` — which is why only one of them ever
+worked. One mount now, correctly based.
 
 It is **off by default**. Turn it on with `BIDAS_MANAGE=true` in `.env`, which
 starts the `manage` service and adds the route — HAProxy resolves a backend
@@ -540,7 +551,7 @@ S3 API — see *One origin for the website and the S3 API*.
 │   └── js/
 │       ├── bidas-integration.js   injected into every page; groups the menu
 │       └── bidas-manual.js        fills both guides with live config
-├── admin/                the access manager at /manage/ (FastAPI; see its README)
+├── admin/                the access manager at /admin/ (FastAPI; see its README)
 ├── test/                 throwaway stack + permission tests + screenshots
 ├── proxy/                HAProxy image: routes S3, both consoles, the site
 ├── static/               nginx image: serves the site, injects the script

@@ -16,8 +16,12 @@ ADMIN_PATH="/$(echo "$ADMIN_PATH" | sed 's#^/*##; s#/*$##')"
 # because HAProxy resolves a backend's address when it parses the config and
 # would refuse to start if the container were not there.
 MANAGE="${BIDAS_MANAGE:-false}"
-MANAGE_PATH="${BIDAS_MANAGE_PATH:-/manage/}"
-MANAGE_PATH="/$(echo "$MANAGE_PATH" | sed 's#^/*##; s#/*$##')"
+# The access manager IS the admin GUI: it answers at ADMIN_PATH. The generic
+# MinIO console keeps its own fixed /minio/ and nothing else, which is also
+# what its CONSOLE_SUBPATH is set to -- one console mount, one base href, so
+# its own internal links resolve. With the manager off, ADMIN_PATH redirects
+# there rather than proxying a second, differently-based copy of it.
+MANAGE_PATH="$ADMIN_PATH"
 
 # Networks allowed to reach the admin GUI. Everything else gets 403.
 #
@@ -119,6 +123,8 @@ frontend front
     acl is_admin_sub path_beg ${ADMIN_PATH}/
     acl admin_area path ${ADMIN_PATH}
     acl admin_area path_beg ${ADMIN_PATH}/
+    acl admin_area path /minio
+    acl admin_area path_beg /minio/
     acl admin_has_xff req.hdr(X-Forwarded-For) -m found
 MANAGE_ACL_PLACEHOLDER
     acl admin_xff_ok  req.hdr_ip(X-Forwarded-For,-1) ${ADMIN_ALLOW}
@@ -137,8 +143,16 @@ cat >> "$CFG" <<'EOF'
 
     # Refused before the redirect, so a blocked client cannot even learn that
     # the trailing-slash form exists.
-    http-request deny deny_status 403 if admin_area admin_has_xff !admin_xff_ok
-    http-request deny deny_status 403 if admin_area !admin_has_xff !admin_src_ok
+    # HAProxy warns that denying on a literal path match can be dressed
+    # around with //, /./, /../ or %-encoding. It cannot be here: the same
+    # literal prefix both restricts AND routes. A path that slips past
+    # admin_area also slips past is_admin_sub, so it never reaches the
+    # manager - it lands on the website, which has nothing of the sort to
+    # serve. no-warn records that this was checked, not overlooked.
+    # (normalize-uri would be the general cure, but it is still an
+    #  experimental directive and this proxy also carries the S3 API.)
+    http-request deny deny_status 403 no-warn if admin_area admin_has_xff !admin_xff_ok
+    http-request deny deny_status 403 no-warn if admin_area !admin_has_xff !admin_src_ok
 
     http-request redirect location /minio/ code 301 if is_console
     http-request redirect location ADMIN_PATH_PLACEHOLDER/ code 301 if is_admin
@@ -156,7 +170,6 @@ EOF
 
 cat >> "$CFG" <<EOF
     use_backend console if is_console_sub
-    use_backend admin   if is_admin_sub
 MANAGE_ROUTE_PLACEHOLDER
     default_backend static
 
@@ -180,21 +193,19 @@ backend console
     # ACL that selects this backend stop matching.
     #
     # The console is a plain web app, so dropping the prefix is safe - unlike
-    # the S3 API, whose path is signed. MINIO_BROWSER_REDIRECT_URL makes it
-    # emit <base href="/minio/"> so its assets come back through this route.
+    # the S3 API, whose path is signed. CONSOLE_SUBPATH makes it emit
+    # <base href="/minio/"> so its own links and assets come back here.
+    #
+    # This is the standalone console container, not MinIO's embedded one on
+    # :9001, which recent releases no longer ship. There is exactly one mount
+    # of it now: a second one at another prefix served the same <base href>
+    # and so could only ever half-work.
     http-request set-path %[path,regsub(^/minio/?,/)]
-    server console minio:9001 maxconn 512
-
-backend admin
-    # Same reason as the console backend: stripped here, not in the frontend,
-    # so the ACL that selects this backend still matches when it is evaluated.
-    # CONSOLE_SUBPATH only changes the SPA's <base href>; the server itself
-    # still answers at the root, so the prefix has to come off here.
-    http-request set-path %[path,regsub(^ADMIN_PATH_PLACEHOLDER/?,/)]
     server console console:9090 maxconn 512
 
 backend static
     server web static:8080 maxconn 512
+
 MANAGE_BACKEND_PLACEHOLDER
 EOF
 
@@ -212,12 +223,9 @@ if [ "$MANAGE" = "true" ] && ! getent hosts manage >/dev/null 2>&1; then
 fi
 
 if [ "$MANAGE" = "true" ]; then
-    MANAGE_ACL="    acl is_manage path ${MANAGE_PATH}
-    acl is_manage_sub path_beg ${MANAGE_PATH}/
-    acl admin_area path ${MANAGE_PATH}
-    acl admin_area path_beg ${MANAGE_PATH}/"
-    MANAGE_REDIRECT="    http-request redirect location ${MANAGE_PATH}/ code 301 if is_manage"
-    MANAGE_ROUTE="    use_backend manage  if is_manage_sub"
+    MANAGE_ACL=""
+    MANAGE_REDIRECT=""
+    MANAGE_ROUTE="    use_backend manage  if is_admin_sub"
     MANAGE_BACKEND="
 backend manage
     # Stripped here for the same reason as the console and admin backends: an
@@ -229,8 +237,12 @@ backend manage
     server manage manage:9500 maxconn 64"
     echo "[bidas-proxy] access manager at ${MANAGE_PATH}/"
 else
-    MANAGE_ACL=""; MANAGE_REDIRECT=""; MANAGE_ROUTE=""; MANAGE_BACKEND=""
-    echo "[bidas-proxy] access manager disabled (set BIDAS_MANAGE=true and COMPOSE_PROFILES=manage)"
+    # No manager: send ADMIN_PATH to the console rather than serving a
+    # second copy of it that is based at the wrong prefix.
+    MANAGE_ACL=""
+    MANAGE_REDIRECT="    http-request redirect location /minio/ code 302 if is_admin_sub"
+    MANAGE_ROUTE=""; MANAGE_BACKEND=""
+    echo "[bidas-proxy] access manager disabled; ${ADMIN_PATH}/ redirects to /minio/"
 fi
 
 # awk, not sed: these values are multi-line, which sed cannot substitute.
@@ -244,7 +256,7 @@ done
 
 sed -i "s#ADMIN_PATH_PLACEHOLDER#${ADMIN_PATH}#g" "$CFG"
 
-echo "[bidas-proxy] admin GUI at ${ADMIN_PATH}/"
+echo "[bidas-proxy] admin GUI at ${ADMIN_PATH}/ · MinIO console at /minio/"
 echo "[bidas-proxy] configuration generated"
 echo "[bidas-proxy] listening on ${HTTP_PORT} (site + console) and ${S3_PORT} (s3 api)"
 

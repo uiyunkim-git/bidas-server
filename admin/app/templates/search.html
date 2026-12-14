@@ -1,0 +1,76 @@
+{% extends "base.html" %}
+{% import "_icons.html" as i %}
+{% set nav = 'files' %}
+{% block title %}찾기 — {{ bucket }}{% endblock %}
+{% macro human(n) %}{% if n >= 1099511627776 %}{{ '%.1f'|format(n / 1099511627776) }} TiB{% elif n >= 1073741824 %}{{ '%.1f'|format(n / 1073741824) }} GiB{% elif n >= 1048576 %}{{ '%.1f'|format(n / 1048576) }} MiB{% elif n >= 1024 %}{{ '%.0f'|format(n / 1024) }} KiB{% else %}{{ n }} B{% endif %}{% endmacro %}
+{% set here = base ~ '/files/' ~ quote(bucket) %}
+
+{% block crumb %}
+<div class="crumb">
+  <a href="{{ base }}/files">파일</a>
+  {% for c in crumbs %}{{ i.icon('chevron') }}<a href="{{ here }}?prefix={{ quote(c.prefix) }}">{{ c.label }}</a>{% endfor %}
+  {{ i.icon('chevron') }}<span>찾기</span>
+</div>
+{% endblock %}
+
+{% block heading %}‘{{ q }}’ 찾기
+  <span class="sub">{% if q %}{{ hits|length }}개{% if capped %} 이상{% endif %} 찾았습니다{% else %}찾을 말을 적어 주세요{% endif %}</span>
+{% endblock %}
+{% block acts %}
+  <a class="btn" href="{{ here }}?prefix={{ quote(prefix) }}">폴더로 돌아가기</a>
+{% endblock %}
+
+{% block body %}
+<div class="card" id="explorer" data-preview="{{ here }}/preview" data-share="{{ here }}/share"
+     data-bucket="{{ bucket }}" data-prefix="{{ prefix }}" data-csrf="{{ csrf }}">
+  <div class="toolbar">
+    <form class="search" method="get" action="{{ here }}/search">
+      <input type="hidden" name="prefix" value="{{ prefix }}">
+      {{ i.icon('search') }}
+      <input class="plain" type="search" name="q" id="q" value="{{ q }}" autocomplete="off"
+             placeholder="파일 이름의 일부" aria-label="파일 이름 찾기">
+      <span class="kbd">/</span>
+    </form>
+    <span class="sep" aria-hidden="true"></span>
+    <span class="muted" style="font-size:12.5px">
+      {{ bucket }}{% if prefix %}/{{ prefix }}{% endif %} 아래를 전부 뒤집니다
+    </span>
+  </div>
+
+  <table class="rows files-table">
+    <thead><tr><th class="col-grow">이름</th><th class="col-sub">폴더</th><th class="right">크기</th><th>수정</th><th class="right"><span class="vh">동작</span></th></tr></thead>
+    <tbody>
+    {% for h in hits %}
+    <tr>
+      <td class="name-cell">
+        <button class="linklike" type="button" data-preview-key="{{ h.key }}"
+                title="미리보기">{{ i.icon('file', 'ico') }}{{ h.name }}</button>
+      </td>
+      <td class="col-sub"><a class="muted mono" href="{{ here }}?prefix={{ quote(h.folder) }}">{{ h.folder or '/' }}</a></td>
+      <td class="right num">{{ human(h.size) }}</td>
+      <td class="muted num">{{ h.modified.strftime('%Y-%m-%d %H:%M') if h.modified else '—' }}</td>
+      <td class="right nowrap">
+        <a class="btn small ghost" title="내려받기"
+           href="{{ here }}/download?key={{ quote(h.key) }}">{{ i.icon('download') }}</a>
+        <button class="btn small ghost" type="button" title="공유 링크 만들기"
+                data-share-key="{{ h.key }}" data-leaf="{{ h.name }}">{{ i.icon('link') }}</button>
+      </td>
+    </tr>
+    {% else %}
+    <tr><td colspan="5"><div class="empty">
+      {% if q %}<strong>찾은 것이 없습니다</strong>
+        이름의 일부만 적어도 됩니다. 대소문자는 가리지 않습니다.
+      {% else %}<strong>무엇을 찾을까요</strong>
+        파일 이름의 일부를 적으면 이 아래 모든 폴더를 뒤집니다.{% endif %}
+    </div></td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+
+  {% if capped %}
+  <div class="body"><div class="note">{{ hits|length }}개까지만 보여 줍니다. 더 좁혀서 다시 찾아 주세요.</div></div>
+  {% endif %}
+</div>
+
+{% include "_filedialogs.html" %}
+{% endblock %}

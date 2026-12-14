@@ -158,6 +158,11 @@ def main() -> None:
             page.goto(f"{MANAGE}/files", wait_until="networkidle")
             shot("8-files")
 
+            page.click("[data-open=newbucket]")
+            page.wait_for_selector("#newbucket[open]", timeout=10000)
+            shot("8b-newbucket", full=False)
+            page.keyboard.press("Escape")
+
             page.goto(f"{MANAGE}/files/{NEURO}", wait_until="networkidle")
             page.mouse.move(400, 300)
             shot("9-browse")
@@ -186,6 +191,42 @@ def main() -> None:
 
             page.goto(f"{MANAGE}/people/user/{DEMO}?tab=policy", wait_until="networkidle")
             shot("15-policy")
+
+            page.goto(f"{MANAGE}/files/{NEURO}/search?q=sample", wait_until="networkidle")
+            shot("16-search")
+
+            if not mobile:
+                # the pick column is deliberately dropped on a phone, so
+                # there is nothing to tick there
+                page.goto(f"{MANAGE}/files/{NEURO}?prefix=Hippocampus/",
+                          wait_until="networkidle")
+                page.check("tbody input[name=keys] >> nth=0")
+                page.check("tbody input[name=keys] >> nth=1")
+                page.wait_for_timeout(250)
+                shot("17-picked")
+            page.goto(f"{MANAGE}/files/{NEURO}?prefix=Hippocampus/",
+                      wait_until="networkidle")
+
+            page.click("[data-preview-key] >> nth=0")
+            page.wait_for_selector("#previewer[open]", timeout=10000)
+            page.wait_for_timeout(1200)
+            shot("18-preview", full=False)
+            page.keyboard.press("Escape")
+
+            page.click("[data-share-key] >> nth=0")
+            page.wait_for_selector("#sharer[open]", timeout=10000)
+            page.wait_for_timeout(900)
+            shot("19-share", full=False)
+            page.keyboard.press("Escape")
+
+            # the same screens again, dark
+            page.evaluate("localStorage.setItem('bidas.manage.theme', 'dark')")
+            page.goto(f"{MANAGE}/files/{NEURO}?prefix=Hippocampus/",
+                      wait_until="networkidle")
+            shot("20-dark-folder")
+            page.goto(f"{MANAGE}/people/user/{DEMO}", wait_until="networkidle")
+            shot("21-dark-grid")
+            page.evaluate("localStorage.removeItem('bidas.manage.theme')")
 
             ctx.close()
         browser.close()

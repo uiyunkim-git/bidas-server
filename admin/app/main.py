@@ -683,8 +683,90 @@ def files_root(request: Request):
     return page(request, "files.html", rows=rows, nav="files")
 
 
+# ── buckets ──────────────────────────────────────────────────────────────
+@app.post("/buckets")
+def bucket_create(
+    request: Request, csrf: str = Form(...), name: str = Form(...),
+    versioning: str = Form(""), quota: str = Form(""), quota_unit: str = Form("GiB"),
+):
+    session = current(request)
+    if session is None or not check_csrf(request, csrf):
+        return need_login(request)
+    name = name.strip().lower()
+    mult = {"GiB": 1 << 30, "TiB": 1 << 40}.get(quota_unit, 1 << 30)
+    try:
+        size = int(float(quota) * mult) if quota.strip() else 0
+    except ValueError:
+        session.flash = "용량 제한은 숫자로 적어 주세요."
+        return RedirectResponse(f"{BASE_PATH}/files", status_code=303)
+    try:
+        session.store().create_bucket(name, versioning=bool(versioning), quota=size)
+        session.flash = f"‘{name}’ 버킷을 만들었습니다."
+        return RedirectResponse(f"{BASE_PATH}/files/{quote(name)}", status_code=303)
+    except StoreError as exc:
+        session.flash = f"만들지 못했습니다: {exc}"
+    return RedirectResponse(f"{BASE_PATH}/files", status_code=303)
+
+
+@app.post("/buckets/{bucket}/delete")
+def bucket_delete(
+    request: Request, bucket: str, csrf: str = Form(...),
+    confirm: str = Form(""), empty: str = Form(""),
+):
+    session = current(request)
+    if session is None or not check_csrf(request, csrf):
+        return need_login(request)
+    back = f"{BASE_PATH}/files"
+    # A bucket is the largest thing anyone can destroy here, so the name has
+    # to be typed and emptying a non-empty one is a separate, explicit yes.
+    if confirm.strip() != bucket:
+        session.flash = "버킷 이름을 똑같이 입력해 주세요. 아무것도 지우지 않았습니다."
+        return RedirectResponse(back, status_code=303)
+    try:
+        n = session.store().delete_bucket(bucket, empty_first=bool(empty))
+        session.flash = (
+            f"‘{bucket}’ 버킷을 지웠습니다."
+            + (f" 안에 있던 파일 {n:,}개도 함께 사라졌습니다." if n else "")
+        )
+    except StoreError as exc:
+        session.flash = f"지우지 못했습니다: {exc}"
+    return RedirectResponse(back, status_code=303)
+
+
+@app.post("/buckets/{bucket}/settings")
+def bucket_settings(
+    request: Request, bucket: str, csrf: str = Form(...),
+    versioning: str = Form(""), quota: str = Form(""), quota_unit: str = Form("GiB"),
+):
+    session = current(request)
+    if session is None or not check_csrf(request, csrf):
+        return need_login(request)
+    back = f"{BASE_PATH}/files/{quote(bucket)}"
+    store = session.store()
+    mult = {"GiB": 1 << 30, "TiB": 1 << 40}.get(quota_unit, 1 << 30)
+    try:
+        size = int(float(quota) * mult) if quota.strip() else 0
+    except ValueError:
+        session.flash = "용량 제한은 숫자로 적어 주세요."
+        return RedirectResponse(back, status_code=303)
+    try:
+        store.set_versioning(bucket, bool(versioning))
+        store.set_quota(bucket, size)
+        session.flash = (
+            "버킷 설정을 저장했습니다 — 버전 관리 "
+            + ("켬" if versioning else "끔")
+            + (f", 용량 제한 {quota} {quota_unit}" if size else ", 용량 제한 없음")
+        )
+    except StoreError as exc:
+        session.flash = f"저장하지 못했습니다: {exc}"
+    return RedirectResponse(back, status_code=303)
+
+
 @app.get("/files/{bucket}", response_class=HTMLResponse)
-def files_in(request: Request, bucket: str, prefix: str = "", after: str = ""):
+def files_in(
+    request: Request, bucket: str, prefix: str = "", after: str = "",
+    sort: str = "name", dir: str = "asc",
+):
     session = current(request)
     if session is None:
         return need_login(request)
@@ -692,8 +774,26 @@ def files_in(request: Request, bucket: str, prefix: str = "", after: str = ""):
     prefix = normalise_prefix(prefix)
     try:
         folders, objects, next_after = store.entries(bucket, prefix, after or None)
+        settings = store.bucket_settings(bucket)
     except StoreError as exc:
         return page(request, "error.html", message=str(exc))
+
+    # Sorting is over the page that was fetched, not the whole bucket: a
+    # delimited listing is what keeps this fast, and re-reading a million
+    # keys to order them would throw that away. The header says so.
+    if sort not in ("name", "size", "date"):
+        sort = "name"
+    back = dir == "desc"
+    key = {
+        "name": lambda o: o["name"].lower(),
+        "size": lambda o: o["size"],
+        "date": lambda o: o["modified"].timestamp() if o["modified"] else 0,
+    }[sort]
+    objects = sorted(objects, key=key, reverse=back)
+    shown = [{"prefix": f, "name": f[len(prefix):].rstrip("/")} for f in folders]
+    if sort == "name":
+        shown.sort(key=lambda f: f["name"].lower(), reverse=back)
+
     return page(
         request,
         "browse.html",
@@ -701,10 +801,130 @@ def files_in(request: Request, bucket: str, prefix: str = "", after: str = ""):
         bucket=bucket,
         prefix=prefix,
         crumbs=_crumbs(bucket, prefix),
-        folders=[{"prefix": f, "name": f[len(prefix):].rstrip("/")} for f in folders],
+        folders=shown,
         objects=objects,
         next_after=next_after or "",
+        sort=sort,
+        dir=dir,
+        settings=settings,
     )
+
+
+@app.get("/files/{bucket}/search", response_class=HTMLResponse)
+def files_search(request: Request, bucket: str, q: str = "", prefix: str = ""):
+    session = current(request)
+    if session is None:
+        return need_login(request)
+    prefix = normalise_prefix(prefix)
+    hits: list = []
+    capped = False
+    term = q.strip()
+    if term:
+        try:
+            hits, capped = session.store().search(bucket, term, prefix)
+        except StoreError as exc:
+            return page(request, "error.html", message=str(exc))
+    return page(
+        request,
+        "search.html",
+        nav="files",
+        bucket=bucket,
+        prefix=prefix,
+        q=term,
+        hits=hits,
+        capped=capped,
+        crumbs=_crumbs(bucket, prefix),
+    )
+
+
+@app.get("/files/{bucket}/share")
+def files_share(request: Request, bucket: str, key: str, hours: int = 24):
+    """A link to hand to somebody without an account, for a stated time."""
+    session = current(request)
+    if session is None:
+        return JSONResponse({"error": "세션이 만료되었습니다."}, 403)
+    hours = max(1, min(hours, 7 * 24))
+    try:
+        url = session.store().presign_get(
+            bucket, key, _browser_host(request), download=False, minutes=hours * 60
+        )
+    except StoreError as exc:
+        return JSONResponse({"error": str(exc)}, 400)
+    return JSONResponse({"url": url, "hours": hours})
+
+
+@app.get("/files/{bucket}/preview")
+def files_preview(request: Request, bucket: str, key: str):
+    """Metadata plus an inline URL, so the page can show small files itself."""
+    session = current(request)
+    if session is None:
+        return JSONResponse({"error": "세션이 만료되었습니다."}, 403)
+    try:
+        info = session.store().object_head(bucket, key)
+        url = session.store().presign_get(
+            bucket, key, _browser_host(request), download=False
+        )
+    except StoreError as exc:
+        return JSONResponse({"error": str(exc)}, 400)
+    return JSONResponse(
+        {
+            "key": info["key"],
+            "size": info["size"],
+            "type": info["type"],
+            "etag": info["etag"],
+            "modified": info["modified"].isoformat() if info["modified"] else "",
+            "url": url,
+        }
+    )
+
+
+@app.post("/files/{bucket}/bulk")
+def files_bulk(
+    request: Request, bucket: str, csrf: str = Form(...), prefix: str = Form(""),
+    action: str = Form(...), keys: list[str] = Form([]), target: str = Form(""),
+    confirm: str = Form(""),
+):
+    session = current(request)
+    if session is None or not check_csrf(request, csrf):
+        return need_login(request)
+    here = normalise_prefix(prefix)
+    back = f"{BASE_PATH}/files/{quote(bucket)}?prefix={quote(here)}"
+    picked = [k for k in keys if k]
+    if not picked:
+        session.flash = "고른 것이 없습니다."
+        return RedirectResponse(back, status_code=303)
+    store = session.store()
+    try:
+        if action == "delete":
+            if confirm.strip() != str(len(picked)):
+                session.flash = "지우려면 개수를 그대로 입력해 주세요. 아무것도 지우지 않았습니다."
+                return RedirectResponse(back, status_code=303)
+            gone = 0
+            for key in picked:
+                gone += (
+                    store.delete_prefix(bucket, key)
+                    if key.endswith("/")
+                    else store.delete_object(bucket, key)
+                )
+            session.flash = f"{len(picked)}개를 지웠습니다 (파일 {gone:,}개)."
+        elif action == "move":
+            dest = normalise_prefix(target)
+            moved = 0
+            for key in picked:
+                if key.endswith("/"):
+                    leaf = key.rstrip("/").rsplit("/", 1)[-1]
+                    moved += store.rename_prefix(bucket, key, dest + leaf + "/")
+                else:
+                    leaf = key.rsplit("/", 1)[-1]
+                    store.move_object(bucket, key, dest + leaf)
+                    moved += 1
+            where = f"{bucket}/{dest}" if dest else bucket
+            session.flash = f"파일 {moved:,}개를 {where} 로 옮겼습니다."
+        else:
+            session.flash = "알 수 없는 동작입니다."
+    except StoreError as exc:
+        session.flash = f"끝내지 못했습니다: {exc}"
+    return RedirectResponse(back, status_code=303)
 
 
 @app.get("/files/{bucket}/download")
@@ -727,10 +947,14 @@ def files_upload_url(
     session = current(request)
     if session is None or not check_csrf(request, csrf):
         return JSONResponse({"error": "세션이 만료되었습니다. 새로고침해 주세요."}, 403)
-    leaf = name.replace("\\", "/").rsplit("/", 1)[-1].strip()
-    if not leaf or leaf in (".", ".."):
+    # A folder upload sends the path inside the folder, so the shape is kept.
+    # Every segment is checked rather than trusting the browser: a crafted
+    # name must not be able to climb out of the prefix it was aimed at.
+    parts = [p.strip() for p in name.replace("\\", "/").split("/")]
+    parts = [p for p in parts if p and p != "."]
+    if not parts or any(p == ".." for p in parts):
         return JSONResponse({"error": "파일 이름이 올바르지 않습니다."}, 400)
-    key = normalise_prefix(prefix) + leaf
+    key = normalise_prefix(prefix) + "/".join(parts)
     try:
         url = session.store().presign_put(bucket, key, _browser_host(request))
     except StoreError as exc:

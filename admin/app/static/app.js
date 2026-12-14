@@ -339,7 +339,7 @@
         var li = document.createElement("li");
         var nm = document.createElement("span");
         nm.className = "nm";
-        nm.textContent = file.name;
+        nm.textContent = file.webkitRelativePath || file.name;
         var st = document.createElement("span");
         st.className = "st";
         st.textContent = human(file.size);
@@ -364,7 +364,7 @@
         var body = new FormData();
         body.append("csrf", box.dataset.csrf);
         body.append("prefix", box.dataset.prefix);
-        body.append("name", file.name);
+        body.append("name", file.webkitRelativePath || file.name);
 
         fetch(box.dataset.url, {method: "POST", body: body, credentials: "same-origin"})
             .then(function (r) { return r.json(); })
@@ -412,6 +412,10 @@
     }
 
     pick.addEventListener("change", function () { take(pick.files); pick.value = ""; });
+    var dir = document.getElementById("pickdir");
+    if (dir) {
+        dir.addEventListener("change", function () { take(dir.files); dir.value = ""; });
+    }
     ["dragenter", "dragover"].forEach(function (ev) {
         drop.addEventListener(ev, function (e) {
             e.preventDefault();
@@ -427,4 +431,307 @@
     drop.addEventListener("drop", function (e) {
         if (e.dataTransfer && e.dataTransfer.files) take(e.dataTransfer.files);
     });
+})();
+
+/* ══ toasts, theme, and the explorer's richer behaviour ═══════════════
+   Everything below is an enhancement: without JavaScript the pages still
+   list, navigate, upload by form, rename, delete and grant. What is added
+   here is what a file manager needs to be pleasant rather than possible. */
+(function () {
+    "use strict";
+
+    var $  = function (s, r) { return (r || document).querySelector(s); };
+    var $$ = function (s, r) { return Array.prototype.slice.call((r || document).querySelectorAll(s)); };
+
+    function human(n) {
+        var u = ["B", "KiB", "MiB", "GiB", "TiB"], i = 0;
+        while (n >= 1024 && i < u.length - 1) { n /= 1024; i++; }
+        return (i ? n.toFixed(1) : n) + " " + u[i];
+    }
+
+    /* ── toasts ───────────────────────────────────────────────────────── */
+
+    var stack = $("#toasts"), tpl = $("#tpl-toast");
+
+    function toast(text, kind) {
+        if (!stack || !tpl) { return; }
+        var node = tpl.content.firstElementChild.cloneNode(true);
+        node.classList.add(kind || "");
+        $(".msg", node).textContent = text;
+        $(".x", node).onclick = function () { close(node); };
+        stack.appendChild(node);
+        var timer = setTimeout(function () { close(node); }, kind === "bad" ? 9000 : 5000);
+        node.onmouseenter = function () { clearTimeout(timer); };
+        return node;
+    }
+    function close(node) {
+        node.classList.add("out");
+        setTimeout(function () { node.remove(); }, 220);
+    }
+    window.bidasToast = toast;
+
+    var flash = $("#flash");
+    if (flash) { toast(flash.textContent.trim(), flash.dataset.kind); }
+
+    /* ── theme ────────────────────────────────────────────────────────── */
+
+    var themeBtn = $("#theme");
+    if (themeBtn) {
+        themeBtn.addEventListener("click", function () {
+            var now = document.documentElement.getAttribute("data-theme") === "dark"
+                ? "light" : "dark";
+            document.documentElement.setAttribute("data-theme", now);
+            try { localStorage.setItem("bidas.manage.theme", now); } catch (e) {}
+        });
+    }
+
+    /* ── the explorer ─────────────────────────────────────────────────── */
+
+    var ex = $("#explorer");
+    if (!ex) return;
+
+    /* press / to search, anywhere that is not already a field */
+    document.addEventListener("keydown", function (e) {
+        if (e.key !== "/" || e.metaKey || e.ctrlKey || e.altKey) return;
+        var t = e.target;
+        if (t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.isContentEditable)) return;
+        var q = $("#q");
+        if (!q) return;
+        e.preventDefault();
+        q.focus();
+        q.select();
+    });
+
+    /* ── selection ────────────────────────────────────────────────────── */
+
+    var boxes   = $$('#bulkform input[name=keys]');
+    var all     = $("#pickall");
+    var bar     = $("#pickedbar");
+    var counter = $("#pickcount");
+
+    function chosen() { return boxes.filter(function (b) { return b.checked; }); }
+
+    function refresh() {
+        var n = chosen().length;
+        if (counter) counter.textContent = n;
+        if (bar) bar.classList.toggle("on", n > 0);
+        boxes.forEach(function (b) {
+            var tr = b.closest("tr");
+            if (tr) tr.classList.toggle("picked", b.checked);
+        });
+        if (all) {
+            all.checked = n > 0 && n === boxes.length;
+            all.indeterminate = n > 0 && n < boxes.length;
+        }
+    }
+
+    boxes.forEach(function (b) { b.addEventListener("change", refresh); });
+    if (all) {
+        all.addEventListener("change", function () {
+            boxes.forEach(function (b) { b.checked = all.checked; });
+            refresh();
+        });
+    }
+    var none = $("#pick-none");
+    if (none) {
+        none.addEventListener("click", function () {
+            boxes.forEach(function (b) { b.checked = false; });
+            refresh();
+        });
+    }
+
+    function submitBulk(action, extra) {
+        var form = $("#bulkform");
+        form.querySelector("[name=action]").value = action;
+        if (extra) {
+            Object.keys(extra).forEach(function (k) {
+                form.querySelector("[name=" + k + "]").value = extra[k];
+            });
+        }
+        form.submit();
+    }
+
+    /* bulk delete: the count has to be typed, same contract as a single one */
+    var delBtn = $("#pick-del");
+    if (delBtn) {
+        delBtn.addEventListener("click", function () {
+            var picked = chosen();
+            var dlg = $("#bulkdel");
+            $$("[data-count]", dlg).forEach(function (el) { el.textContent = picked.length; });
+            var list = $("[data-list]", dlg);
+            list.innerHTML = "";
+            picked.slice(0, 40).forEach(function (b) {
+                var li = document.createElement("li");
+                li.textContent = b.value;
+                list.appendChild(li);
+            });
+            if (picked.length > 40) {
+                var li = document.createElement("li");
+                li.textContent = "… 그리고 " + (picked.length - 40) + "개 더";
+                list.appendChild(li);
+            }
+            var field = $("#bulkconfirm"), go = $("#bulkdel-go");
+            field.value = "";
+            go.disabled = true;
+            field.oninput = function () {
+                go.disabled = field.value.trim() !== String(picked.length);
+            };
+            go.onclick = function () { submitBulk("delete", {confirm: field.value.trim()}); };
+            dlg.showModal();
+            field.focus();
+        });
+    }
+
+    var moveBtn = $("#pick-move");
+    if (moveBtn) {
+        moveBtn.addEventListener("click", function () {
+            var dlg = $("#mover");
+            $$("[data-count]", dlg).forEach(function (el) { el.textContent = chosen().length; });
+            var dest = $("#movedest");
+            dest.value = ex.dataset.prefix || "";
+            $("#move-go").onclick = function () { submitBulk("move", {target: dest.value.trim()}); };
+            dlg.showModal();
+            dest.focus();
+        });
+    }
+
+    /* ── share links ──────────────────────────────────────────────────── */
+
+    var sharer = $("#sharer");
+    document.addEventListener("click", function (e) {
+        var btn = e.target.closest("[data-share-key]");
+        if (!btn || !sharer) return;
+        var key = btn.dataset.shareKey;
+        $("[data-what]", sharer).textContent = key;
+        $("#sharelink").textContent = "만드는 중…";
+
+        function ask(hours) {
+            $$("[data-hours]", sharer).forEach(function (b) {
+                b.classList.toggle("primary", b.dataset.hours === String(hours));
+            });
+            fetch(sharer.dataset.share + "?key=" + encodeURIComponent(key) + "&hours=" + hours,
+                  {credentials: "same-origin"})
+                .then(function (r) { return r.json(); })
+                .then(function (j) {
+                    if (!j.url) throw new Error(j.error || "만들지 못했습니다");
+                    /* the server signs a path; the browser knows the scheme */
+                    $("#sharelink").textContent = location.origin + j.url;
+                })
+                .catch(function (err) {
+                    $("#sharelink").textContent = "—";
+                    toast(err.message, "bad");
+                });
+        }
+        $$("[data-hours]", sharer).forEach(function (b) {
+            b.onclick = function () { ask(parseInt(b.dataset.hours, 10)); };
+        });
+        ask(24);
+        sharer.showModal();
+    });
+
+    /* ── preview ──────────────────────────────────────────────────────── */
+
+    var TEXTY = /^(text\/|application\/(json|xml|x-yaml|javascript|x-sh))/;
+    var PREVIEW_CAP = 512 * 1024;
+    var pv = $("#previewer");
+
+    document.addEventListener("click", function (e) {
+        var btn = e.target.closest("[data-preview-key]");
+        if (!btn || !pv) return;
+        var key = btn.dataset.previewKey;
+        var leaf = key.replace(/\/$/, "").split("/").pop();
+
+        $("[data-name]", pv).textContent = leaf;
+        $("[data-what]", pv).textContent = key;
+        $("[data-meta]", pv).textContent = "";
+        $("[data-body]", pv).innerHTML = '<div class="preview-none">여는 중…</div>';
+        $("[data-dl]", pv).href = pv.dataset.download + "?key=" + encodeURIComponent(key);
+        $("#mccmd").textContent = "mc cp bidas/" + ex.dataset.bucket + "/" + key + " .";
+        pv.showModal();
+
+        fetch(pv.dataset.preview + "?key=" + encodeURIComponent(key), {credentials: "same-origin"})
+            .then(function (r) { return r.json(); })
+            .then(function (j) {
+                if (j.error) throw new Error(j.error);
+                var meta = $("[data-meta]", pv);
+                meta.innerHTML = "";
+                [["크기", human(j.size)], ["종류", j.type],
+                 ["수정", (j.modified || "").replace("T", " ").slice(0, 16)],
+                 ["ETag", (j.etag || "").slice(0, 12)]].forEach(function (pair) {
+                    if (!pair[1]) return;
+                    var s = document.createElement("span");
+                    s.innerHTML = pair[0] + " <b></b>";
+                    s.querySelector("b").textContent = pair[1];
+                    meta.appendChild(s);
+                });
+                return show(j);
+            })
+            .catch(function (err) {
+                $("[data-body]", pv).innerHTML =
+                    '<div class="preview-none"></div>';
+                $(".preview-none", pv).textContent = err.message;
+            });
+    });
+
+    function show(j) {
+        var body = $("[data-body]", pv);
+        if (/^image\//.test(j.type)) {
+            body.innerHTML = "";
+            var img = new Image();
+            img.alt = j.key;
+            img.src = j.url;
+            body.appendChild(img);
+            return;
+        }
+        if (!TEXTY.test(j.type) || j.size > PREVIEW_CAP) {
+            body.innerHTML = '<div class="preview-none"></div>';
+            $(".preview-none", pv).textContent = j.size > PREVIEW_CAP
+                ? "미리보기는 512 KB까지만 합니다 (" + human(j.size) + "). 내려받아서 보세요."
+                : "이 형식은 화면에서 열지 않습니다 (" + j.type + "). 내려받아서 보세요.";
+            return;
+        }
+        return fetch(j.url).then(function (r) { return r.text(); }).then(function (text) {
+            body.innerHTML = "<pre></pre>";
+            $("pre", body).textContent = text.slice(0, PREVIEW_CAP);
+        });
+    }
+
+    /* ── bucket delete: the name has to match ─────────────────────────── */
+
+    var bdel = $("#bucketdel");
+    if (bdel) {
+        var field = $("[name=confirm]", bdel), go = $("button[type=submit]", bdel);
+        var gate = function () { go.disabled = field.value.trim() !== field.dataset.must; };
+        field.addEventListener("input", gate);
+        gate();
+        bdel.addEventListener("close", gate);
+        var tally = $("[data-tally]", bdel);
+        bdel.addEventListener("click", function () {}, {once: true});
+        document.addEventListener("click", function (e) {
+            if (!e.target.closest('[data-open="bucketdel"]')) return;
+            gate();
+            tally.hidden = false;
+            tally.textContent = "안에 무엇이 있는지 세는 중…";
+            fetch(bdel.dataset.stat + "?prefix=", {credentials: "same-origin"})
+                .then(function (r) { return r.json(); })
+                .then(function (j) {
+                    if (j.error) throw new Error(j.error);
+                    tally.innerHTML = "이 버킷에는 파일 <b>" + j.objects.toLocaleString() +
+                        "개</b>, 모두 <b>" + human(j.bytes) + "</b> 들어 있습니다.";
+                    if (j.objects) { $("#emptyfirst").checked = true; }
+                })
+                .catch(function () {
+                    tally.textContent = "안에 무엇이 있는지 세지 못했습니다.";
+                });
+        });
+    }
+
+    /* ── upload a whole folder, structure kept ────────────────────────── */
+
+    var dirBtn = $("#pickdir-btn"), dirIn = $("#pickdir");
+    if (dirBtn && dirIn) {
+        dirBtn.addEventListener("click", function () { dirIn.click(); });
+    }
+
+    refresh();
 })();

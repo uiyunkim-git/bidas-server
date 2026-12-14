@@ -12,7 +12,7 @@ test/seed.sh          # buckets and folders shaped like the real ones
 
 | | |
 | --- | --- |
-| `http://127.0.0.1:14550/manage/` | the access manager |
+| `http://127.0.0.1:14550/admin/` | the access manager |
 | `http://127.0.0.1:14550/admin/` | the generic console, for comparison |
 | `http://127.0.0.1:14550/minio/` | MinIO's own object browser |
 | `http://127.0.0.1:14551` | the S3 API, for mc / rclone / boto3 |
@@ -48,7 +48,7 @@ see" screen.
 
 `test/check-network-allow.sh` runs first, as part of the same command. It
 starts a second proxy with a restrictive `BIDAS_ADMIN_ALLOW` and checks that
-`/manage/` is refused from outside it — login form, static files and the folder
+`/admin/` is refused from outside it — login form, static files and the folder
 API alike — while the public website is untouched.
 
 ## Screenshots

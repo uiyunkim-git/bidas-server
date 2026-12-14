@@ -8,5 +8,5 @@ docker build -q -t bidas-test-qa:local ./test/qa >/dev/null
 exec docker run --rm --network "${COMPOSE_NET:-bidas-test_bidas}" \
     -e MINIO_ROOT_USER="$MINIO_ROOT_USER" \
     -e MINIO_ROOT_PASSWORD="$MINIO_ROOT_PASSWORD" \
-    -e MANAGE_URL="http://proxy${BIDAS_MANAGE_PATH:-/manage}" \
+    -e MANAGE_URL="http://proxy${BIDAS_ADMIN_PATH:-/admin}" \
     bidas-test-qa:local "$@"

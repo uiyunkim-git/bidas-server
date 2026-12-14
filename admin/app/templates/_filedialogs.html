@@ -1,0 +1,205 @@
+{#  Every dialog the explorer opens. Pulled out of browse.html so the listing
+    itself stays readable, and shared with the search results page.  #}
+{% import "_icons.html" as i %}
+{% set here = base ~ '/files/' ~ quote(bucket) %}
+
+<dialog id="newfolder">
+  <form method="post" action="{{ here }}/folder">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="prefix" value="{{ prefix }}">
+    <div class="dlg-head"><h2>새 폴더</h2><p class="mono">{{ bucket }}/{{ prefix }}</p></div>
+    <div class="dlg-body">
+      <label class="field"><span>폴더 이름</span>
+        <input type="text" name="name" required autofocus autocomplete="off">
+        <div class="hint">S3에는 진짜 폴더가 없어서, 이름 끝에 ‘/’가 붙은 빈 항목을 하나 만듭니다 — 콘솔이 하는 것과 같습니다.</div>
+      </label>
+    </div>
+    <div class="dlg-foot">
+      <button class="btn ghost" type="button" data-close>취소</button>
+      <button class="btn primary" type="submit">만들기</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="upload" data-url="{{ here }}/upload-url"
+        data-prefix="{{ prefix }}" data-csrf="{{ csrf }}">
+  <div class="dlg-head"><h2>파일 올리기</h2><p class="mono">{{ bucket }}/{{ prefix }}</p></div>
+  <div class="dlg-body">
+    <div class="drop" id="drop">
+      <input type="file" id="pick" multiple class="vh">
+      <input type="file" id="pickdir" webkitdirectory directory multiple class="vh">
+      <label for="pick"><b>파일을 여기에 끌어다 놓거나 눌러서 고르세요</b></label>
+      <div class="hint">브라우저가 MinIO로 바로 올립니다 — 이 화면을 거치지 않습니다.
+        한 파일이 5&nbsp;GB를 넘으면 rclone 으로 올려 주세요.</div>
+      <div class="btn-row" style="justify-content:center;margin-top:12px">
+        <button class="btn small" type="button" id="pickdir-btn">{{ i.icon('folder') }}폴더째 올리기</button>
+      </div>
+    </div>
+    <ul class="uploads" id="uploads"></ul>
+  </div>
+  <div class="dlg-foot"><button class="btn" type="button" data-close>닫기</button></div>
+</dialog>
+
+<dialog id="renamer">
+  <form method="post" action="{{ here }}/rename">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="prefix" value="{{ prefix }}">
+    <input type="hidden" name="target" value="">
+    <input type="hidden" name="kind" value="">
+    <div class="dlg-head"><h2>이름 바꾸기</h2><p class="mono" data-what></p></div>
+    <div class="dlg-body">
+      <label class="field"><span>새 이름</span>
+        <input type="text" name="name" required autocomplete="off"></label>
+      <div class="note" data-folder-note hidden style="margin-top:14px">폴더는 안에 있는 파일을 모두 복사한 뒤 원본을 지우는 방식으로 옮깁니다.
+        파일이 많으면 시간이 걸리고, 2,000개가 넘으면 <code>mc mv</code>를 쓰라고 거절합니다.</div>
+    </div>
+    <div class="dlg-foot">
+      <button class="btn ghost" type="button" data-close>취소</button>
+      <button class="btn primary" type="submit">바꾸기</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="deleter" data-stat="{{ here }}/stat">
+  <form method="post" action="{{ here }}/delete">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="prefix" value="{{ prefix }}">
+    <input type="hidden" name="target" value="">
+    <input type="hidden" name="kind" value="">
+    <div class="dlg-head"><h2>지우기</h2><p class="mono" data-what></p></div>
+    <div class="dlg-body">
+      <div class="note danger"><b>되돌릴 수 없습니다.</b> 이 버킷은 버전 관리가 켜져 있지 않아서,
+        지운 파일은 복구할 수 없습니다. <span data-folder-note hidden>폴더를 지우면 그 안의 파일이 모두 사라집니다.</span></div>
+      <p class="tally" data-tally hidden></p>
+      <label class="field" style="margin-top:14px"><span>확인을 위해 <b data-leaf></b> 를 그대로 입력하세요</span>
+        <input type="text" name="confirm" required autocomplete="off"></label>
+    </div>
+    <div class="dlg-foot">
+      <button class="btn ghost" type="button" data-close>취소</button>
+      <button class="btn solid-danger" type="submit">지우기</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="sharer" data-share="{{ here }}/share">
+  <div class="dlg-head"><h2>공유 링크</h2><p class="mono" data-what></p></div>
+  <div class="dlg-body">
+    <div class="note">계정이 없는 사람도 이 주소만 있으면 이 파일 하나를 받을 수 있습니다.
+      정한 시간이 지나면 저절로 막히고, 주소를 받은 사람은 다른 파일에는 손댈 수 없습니다.</div>
+    <div class="btn-row" style="margin-top:14px" role="group" aria-label="유효 기간">
+      <button class="btn small" type="button" data-hours="1">1시간</button>
+      <button class="btn small primary" type="button" data-hours="24">24시간</button>
+      <button class="btn small" type="button" data-hours="168">7일</button>
+    </div>
+    <div class="cmd" style="margin-top:14px">
+      <code id="sharelink">…</code>
+      <button class="btn small" type="button" data-copy="#sharelink">{{ i.icon('copy') }}복사</button>
+    </div>
+  </div>
+  <div class="dlg-foot"><button class="btn" type="button" data-close>닫기</button></div>
+</dialog>
+
+<dialog id="previewer" data-preview="{{ here }}/preview" data-download="{{ here }}/download">
+  <div class="dlg-head"><h2 data-name>미리보기</h2><p class="mono" data-what></p></div>
+  <div class="dlg-body">
+    <div class="preview-meta" data-meta></div>
+    <div class="preview-body" data-body><div class="preview-none">여는 중…</div></div>
+    <div class="cmd" style="margin-top:14px">
+      <code id="mccmd">…</code>
+      <button class="btn small" type="button" data-copy="#mccmd">{{ i.icon('copy') }}복사</button>
+    </div>
+  </div>
+  <div class="dlg-foot">
+    <button class="btn ghost" type="button" data-close>닫기</button>
+    <a class="btn primary" data-dl href="#">{{ i.icon('download') }}내려받기</a>
+  </div>
+</dialog>
+
+<dialog id="mover">
+  <div class="dlg-head"><h2>옮기기</h2><p><span data-count></span>개를 이 버킷 안의 다른 폴더로 옮깁니다.</p></div>
+  <div class="dlg-body">
+    <label class="field"><span>옮길 곳</span>
+      <input type="text" id="movedest" placeholder="예: 2027/raw/ — 비우면 버킷 맨 위" autocomplete="off">
+      <div class="hint">없는 폴더를 적으면 그 경로로 새로 생깁니다. 파일은 서버 안에서 복사한 뒤 원본을 지웁니다.</div>
+    </label>
+  </div>
+  <div class="dlg-foot">
+    <button class="btn ghost" type="button" data-close>취소</button>
+    <button class="btn primary" type="button" id="move-go">옮기기</button>
+  </div>
+</dialog>
+
+<dialog id="bulkdel">
+  <div class="dlg-head"><h2>고른 것 지우기</h2><p><span data-count></span>개를 지웁니다.</p></div>
+  <div class="dlg-body">
+    <div class="note danger"><b>되돌릴 수 없습니다.</b> 폴더를 골랐다면 그 안의 파일까지 모두 사라집니다.</div>
+    <ul class="picklist" data-list></ul>
+    <label class="field" style="margin-top:14px"><span>확인을 위해 개수 <b data-count></b> 를 입력하세요</span>
+      <input type="text" id="bulkconfirm" inputmode="numeric" autocomplete="off"></label>
+  </div>
+  <div class="dlg-foot">
+    <button class="btn ghost" type="button" data-close>취소</button>
+    <button class="btn solid-danger" type="button" id="bulkdel-go" disabled>지우기</button>
+  </div>
+</dialog>
+
+{# the bucket-wide dialogs belong to the listing, not to search results #}
+{% if settings is defined and not prefix %}
+<dialog id="bucketcfg">
+  <form method="post" action="{{ base }}/buckets/{{ quote(bucket) }}/settings">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <div class="dlg-head"><h2>버킷 설정</h2><p class="mono">{{ bucket }}</p></div>
+    <div class="dlg-body">
+      <label class="switchbox">
+        <input type="checkbox" class="box" name="versioning" value="1"
+               {% if settings.versioning %}checked{% endif %}>
+        <span><b>버전 관리</b>
+          <small>켜면 덮어쓰거나 지운 파일을 되살릴 수 있습니다. 지운 것도 공간을 계속 차지하고,
+            이 화면의 ‘지우기’는 그래도 최신본을 치웁니다.</small></span>
+      </label>
+
+      <div class="field row" style="margin-top:16px">
+        <label style="flex:1 1 auto"><span style="display:block;font-size:13px;font-weight:600;margin-bottom:6px">용량 제한 <span class="muted" style="font-weight:400">— 비우면 제한 없음</span></span>
+          <input type="text" name="quota" inputmode="decimal" autocomplete="off"
+                 value="{{ '%g'|format(settings.quota / 1073741824) if settings.quota else '' }}"></label>
+        <select name="quota_unit" aria-label="용량 단위">
+          <option value="GiB" selected>GiB</option><option value="TiB">TiB</option>
+        </select>
+      </div>
+
+      <hr style="margin:20px 0;border:0;border-top:1px solid var(--line-soft)">
+      <div class="note danger"><b>버킷 지우기</b>는 아래 따로 있습니다 — 설정 저장과 섞이지 않게 했습니다.</div>
+      <div class="btn-row" style="margin-top:10px">
+        <button class="btn danger" type="button" data-open="bucketdel">{{ i.icon('trash') }}이 버킷 지우기</button>
+      </div>
+    </div>
+    <div class="dlg-foot">
+      <button class="btn ghost" type="button" data-close>취소</button>
+      <button class="btn primary" type="submit">저장</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="bucketdel" data-stat="{{ here }}/stat">
+  <form method="post" action="{{ base }}/buckets/{{ quote(bucket) }}/delete">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <div class="dlg-head"><h2>버킷 지우기</h2><p class="mono">{{ bucket }}</p></div>
+    <div class="dlg-body">
+      <div class="note danger"><b>이 버킷과 안의 모든 것이 사라집니다.</b>
+        되돌릴 수 없고, 같은 이름으로 다시 만들어도 내용은 돌아오지 않습니다.</div>
+      <p class="tally" data-tally hidden></p>
+      <label class="switchbox" style="margin-top:14px">
+        <input type="checkbox" class="box" name="empty" value="1" id="emptyfirst">
+        <span><b>안에 있는 파일까지 모두 지우기</b>
+          <small>S3는 빈 버킷만 지울 수 있습니다. 이걸 켜지 않으면 내용이 있는 버킷은 거절됩니다.</small></span>
+      </label>
+      <label class="field" style="margin-top:14px"><span>확인을 위해 <b>{{ bucket }}</b> 를 그대로 입력하세요</span>
+        <input type="text" name="confirm" required autocomplete="off" data-must="{{ bucket }}"></label>
+    </div>
+    <div class="dlg-foot">
+      <button class="btn ghost" type="button" data-close>취소</button>
+      <button class="btn solid-danger" type="submit">버킷 지우기</button>
+    </div>
+  </form>
+</dialog>
+{% endif %}

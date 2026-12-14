@@ -76,14 +76,17 @@ services:
     environment:
       CONSOLE_MINIO_SERVER: http://minio:9000
       CONSOLE_MINIO_REGION: ${MINIO_REGION:-us-east-1}
-      CONSOLE_SUBPATH: ${BIDAS_ADMIN_PATH:-/admin/}
-      CONSOLE_BROWSER_REDIRECT_URL: ${PUBLIC_URL}${BIDAS_ADMIN_PATH:-/admin/}
+      # Fixed, and the proxy agrees: the console answers at /minio/ only.
+      # ${BIDAS_ADMIN_PATH:-/admin/} belongs to the access manager now.
+      CONSOLE_SUBPATH: /minio/
+      CONSOLE_BROWSER_REDIRECT_URL: ${PUBLIC_URL}/minio/
     networks: [bidas]
     logging: *logging
 
-  # ── Access manager: folder permissions without writing policy JSON ─
+  # ── Access manager: the admin GUI at BIDAS_ADMIN_PATH (default /admin/) ─
   # Only starts with COMPOSE_PROFILES=manage, and the proxy only routes to it
-  # with BIDAS_MANAGE=true. Both live in .env, next to each other.
+  # with BIDAS_MANAGE=true. Both live in .env, next to each other. With it
+  # off, /admin/ redirects to the MinIO console at /minio/.
   manage:
     build:
       context: ./admin
@@ -98,7 +101,7 @@ services:
       MINIO_SECURE: "false"
       # The public prefix. The proxy strips it before the request arrives, and
       # the app writes it back onto every link, so these two must agree.
-      ADMIN_BASE_PATH: ${BIDAS_MANAGE_PATH:-/manage}
+      ADMIN_BASE_PATH: ${BIDAS_ADMIN_PATH:-/admin}
       # What goes into the mc / rclone commands the screens hand out.
       S3_PUBLIC_ENDPOINT: ${BIDAS_S3_PUBLIC_ENDPOINT:-${PUBLIC_URL}}
       ADMIN_SITE_NAME: ${BIDAS_SITE_NAME:-BIDAS}
@@ -142,9 +145,10 @@ services:
       BIDAS_LIMIT_UPLOAD_RATE: ${BIDAS_LIMIT_UPLOAD_RATE:-}
       BIDAS_ADMIN_PATH: ${BIDAS_ADMIN_PATH:-/admin/}
       BIDAS_ADMIN_ALLOW: ${BIDAS_ADMIN_ALLOW:-143.248.0.0/16}
-      # The access manager shares the admin GUI's network restriction.
+      # The access manager IS the admin GUI: it answers at BIDAS_ADMIN_PATH
+      # and inherits BIDAS_ADMIN_ALLOW. Off, and that path redirects to the
+      # MinIO console at /minio/.
       BIDAS_MANAGE: ${BIDAS_MANAGE:-false}
-      BIDAS_MANAGE_PATH: ${BIDAS_MANAGE_PATH:-/manage}
     ports:
       # Web site, embedded data browser, MinIO console, direct object URLs
       - "${BIDAS_HTTP_PORT}:80"

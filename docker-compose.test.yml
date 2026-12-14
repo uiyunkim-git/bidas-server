@@ -44,7 +44,7 @@ services:
       MINIO_SECURE: "false"
       # The public prefix. The proxy strips it; the app puts it back on every
       # link it writes, so the two have to agree.
-      ADMIN_BASE_PATH: ${BIDAS_MANAGE_PATH:-/manage}
+      ADMIN_BASE_PATH: ${BIDAS_ADMIN_PATH:-/admin}
       S3_PUBLIC_ENDPOINT: ${S3_PUBLIC_ENDPOINT:-http://localhost:14550}
       ADMIN_SITE_NAME: ${ADMIN_SITE_NAME:-BIDAS (테스트)}
       CONSOLE_PATH: /minio
@@ -57,7 +57,7 @@ services:
       minio: { condition: service_healthy }
     environment:
       CONSOLE_MINIO_SERVER: http://minio:9000
-      CONSOLE_SUBPATH: /admin/
+      CONSOLE_SUBPATH: /minio/
     networks: [bidas]
 
   static:
@@ -82,13 +82,12 @@ services:
     depends_on: [minio, static, console, manage]
     environment:
       BIDAS_PUBLIC_BUCKETS: ""
-      BIDAS_ADMIN_PATH: /admin/
       # Same restriction as production by default, plus the private range this
       # stack's own containers sit in so the test harness can reach the app.
       # test/check-network-allow.sh proves the rule with its own strict proxy.
       BIDAS_ADMIN_ALLOW: ${BIDAS_ADMIN_ALLOW:-143.248.0.0/16 172.16.0.0/12}
       BIDAS_MANAGE: "true"
-      BIDAS_MANAGE_PATH: ${BIDAS_MANAGE_PATH:-/manage}
+      BIDAS_ADMIN_PATH: ${BIDAS_ADMIN_PATH:-/admin}
     ports:
       - "127.0.0.1:${BIDAS_HTTP_PORT}:80"
       - "127.0.0.1:${BIDAS_S3_PORT}:9000"

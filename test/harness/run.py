@@ -23,6 +23,7 @@ from botocore.client import Config
 from botocore.exceptions import BotoCoreError, ClientError
 
 MANAGE = os.environ.get("MANAGE_URL", "http://proxy/manage")
+MANAGE_PATH = MANAGE[len(re.match(r"https?://[^/]+", MANAGE).group(0)):]
 S3 = os.environ.get("S3_URL", "http://minio:9000")
 ADMIN_USER = os.environ["MINIO_ROOT_USER"]
 ADMIN_PASS = os.environ["MINIO_ROOT_PASSWORD"]
@@ -574,6 +575,7 @@ def main() -> int:
 
     print(f"\n파일 관리 — 브라우저가 MinIO와 직접 주고받는다")
     BK, PX = NEURO, "qa-files/"
+    origin = re.match(r"(https?://[^/]+)", MANAGE).group(1)
 
     # a folder, made the way the console makes one
     mgr.file_post(BK, "folder", "", name="qa-files")
@@ -596,7 +598,6 @@ def main() -> int:
         failures.append(f"업로드 주소가 이상하다: {url[:60]}")
         print(f"  {RED}✗{OFF} 업로드 주소가 이상하다")
 
-    origin = re.match(r"(https?://[^/]+)", MANAGE).group(1)
     put = requests.put(origin + url, data=b"qa\n", timeout=60)
     checks += 1
     if put.status_code == 200:
@@ -687,6 +688,163 @@ def main() -> int:
     else:
         failures.append("폴더가 지워지지 않았다")
         print(f"  {RED}✗{OFF} 폴더가 지워지지 않았다")
+
+    print(f"\n버킷을 만들고 설정하고 지운다")
+    BK2 = "qa-bucket-test"
+    csrf = re.search(r'name="csrf" value="([^"]+)"',
+                     mgr.http.get(f"{MANAGE}/files", timeout=30).text).group(1)
+    mgr.http.post(f"{MANAGE}/buckets",
+                  data={"csrf": csrf, "name": BK2, "versioning": "1",
+                        "quota": "2", "quota_unit": "GiB"},
+                  allow_redirects=False, timeout=60)
+    checks += 1
+    page = mgr.http.get(f"{MANAGE}/files", timeout=30).text
+    if f'href="{MANAGE_PATH}/files/{BK2}"' in page or f"/files/{BK2}\"" in page:
+        print(f"  {GREEN}✓{OFF} 새 버킷이 목록에 나온다")
+    else:
+        failures.append("새 버킷이 목록에 없다")
+        print(f"  {RED}✗{OFF} 새 버킷이 목록에 없다")
+
+    checks += 1
+    one = mgr.http.get(f"{MANAGE}/files/{BK2}", timeout=30).text
+    if "버전 관리" in one and "꺼짐" not in one and "제한 2.0 GiB" in one:
+        print(f"  {GREEN}✓{OFF} 버전 관리와 용량 제한이 실제로 걸렸다")
+    else:
+        failures.append("버킷 설정이 반영되지 않았다")
+        print(f"  {RED}✗{OFF} 버킷 설정이 반영되지 않았다")
+
+    # a bad name is refused with a sentence, not an XML wall
+    csrf = re.search(r'name="csrf" value="([^"]+)"',
+                     mgr.http.get(f"{MANAGE}/files", timeout=30).text).group(1)
+    mgr.http.post(f"{MANAGE}/buckets",
+                  data={"csrf": csrf, "name": "Bad_Name"},
+                  allow_redirects=False, timeout=60)
+    checks += 1
+    if "Bad_Name" not in mgr.http.get(f"{MANAGE}/files", timeout=30).text.replace(
+            "만들지 못했습니다", ""):
+        print(f"  {GREEN}✓{OFF} S3 규칙에 어긋난 이름은 거절한다")
+    else:
+        failures.append("잘못된 버킷 이름이 통과했다")
+        print(f"  {RED}✗{OFF} 잘못된 버킷 이름이 통과했다")
+
+    # something inside it, so emptying is exercised rather than assumed
+    r = mgr.http.post(f"{MANAGE}/files/{BK2}/upload-url",
+                      data={"csrf": mgr.files_csrf(BK2), "prefix": "", "name": "x.txt"},
+                      timeout=30)
+    requests.put(origin + r.json()["url"], data=b"x\n", timeout=60)
+
+    csrf = re.search(r'name="csrf" value="([^"]+)"',
+                     mgr.http.get(f"{MANAGE}/files/{BK2}", timeout=30).text).group(1)
+    mgr.http.post(f"{MANAGE}/buckets/{BK2}/delete",
+                  data={"csrf": csrf, "confirm": "wrong", "empty": "1"},
+                  allow_redirects=False, timeout=120)
+    checks += 1
+    if f"/files/{BK2}\"" in mgr.http.get(f"{MANAGE}/files", timeout=30).text:
+        print(f"  {GREEN}✓{OFF} 이름을 잘못 적으면 버킷을 지우지 않는다")
+    else:
+        failures.append("확인 없이 버킷이 지워졌다")
+        print(f"  {RED}✗{OFF} 확인 없이 버킷이 지워졌다 — 위험")
+
+    csrf = re.search(r'name="csrf" value="([^"]+)"',
+                     mgr.http.get(f"{MANAGE}/files/{BK2}", timeout=30).text).group(1)
+    mgr.http.post(f"{MANAGE}/buckets/{BK2}/delete",
+                  data={"csrf": csrf, "confirm": BK2, "empty": "1"},
+                  allow_redirects=False, timeout=120)
+    checks += 1
+    if f"/files/{BK2}\"" not in mgr.http.get(f"{MANAGE}/files", timeout=30).text:
+        print(f"  {GREEN}✓{OFF} 내용이 있어도 확인하면 버킷째 지운다")
+    else:
+        failures.append("버킷이 지워지지 않았다")
+        print(f"  {RED}✗{OFF} 버킷이 지워지지 않았다")
+
+    print(f"\n찾기 · 여러 개 한 번에 · 공유 링크")
+    checks += 1
+    found = mgr.http.get(f"{MANAGE}/files/{NEURO}/search",
+                         params={"q": "sample_001"}, timeout=60).text
+    hits = re.findall(r'data-preview-key="([^"]+)"', found)
+    if hits and all("sample_001" in h for h in hits) and len(hits) > 1:
+        print(f"  {GREEN}✓{OFF} 하위 폴더까지 뒤져서 {len(hits)}개 찾는다")
+    else:
+        failures.append(f"찾기 결과가 이상하다: {hits[:3]}")
+        print(f"  {RED}✗{OFF} 찾기 결과가 이상하다")
+
+    checks += 1
+    none_found = mgr.http.get(f"{MANAGE}/files/{NEURO}/search",
+                              params={"q": "존재하지않는이름"}, timeout=60).text
+    if "찾은 것이 없습니다" in none_found:
+        print(f"  {GREEN}✓{OFF} 없으면 없다고 말한다")
+    else:
+        failures.append("빈 결과를 말해 주지 않는다")
+        print(f"  {RED}✗{OFF} 빈 결과를 말해 주지 않는다")
+
+    # a share link is a presigned URL anyone can follow, for a stated time
+    share = mgr.http.get(f"{MANAGE}/files/{NEURO}/share",
+                         params={"key": "Hippocampus/MANIFEST.md", "hours": 1},
+                         timeout=30).json()
+    checks += 1
+    anon = requests.get(origin + share.get("url", "/nope"), timeout=30)
+    if anon.status_code == 200 and anon.content:
+        print(f"  {GREEN}✓{OFF} 공유 링크는 로그인 없이도 그 파일만 열린다")
+    else:
+        failures.append(f"공유 링크가 열리지 않는다: {anon.status_code}")
+        print(f"  {RED}✗{OFF} 공유 링크가 열리지 않는다")
+
+    checks += 1
+    other = origin + share["url"].replace("MANIFEST.md", "key.txt")
+    if requests.get(other, timeout=30).status_code != 200:
+        print(f"  {GREEN}✓{OFF} 그 서명으로 다른 파일은 열리지 않는다")
+    else:
+        failures.append("공유 링크로 다른 파일까지 열린다")
+        print(f"  {RED}✗{OFF} 공유 링크로 다른 파일까지 열린다 — 위험")
+
+    # bulk: three files into a folder, then away again
+    mgr.file_post(NEURO, "folder", "", name="qa-bulk")
+    made = []
+    for n in ("a.txt", "b.txt", "c.txt"):
+        r = mgr.http.post(f"{MANAGE}/files/{NEURO}/upload-url",
+                          data={"csrf": mgr.files_csrf(NEURO, "qa-bulk/"),
+                                "prefix": "qa-bulk/", "name": n}, timeout=30)
+        requests.put(origin + r.json()["url"], data=b"bulk\n", timeout=60)
+        made.append("qa-bulk/" + n)
+
+    mgr.http.post(f"{MANAGE}/files/{NEURO}/bulk",
+                  data=[("csrf", mgr.files_csrf(NEURO, "qa-bulk/")),
+                        ("prefix", "qa-bulk/"), ("action", "move"),
+                        ("target", "qa-bulk/moved/")] + [("keys", k) for k in made],
+                  allow_redirects=False, timeout=120)
+    checks += 1
+    moved = mgr.listing(NEURO, "qa-bulk/moved/")
+    if all(f'data-delete="qa-bulk/moved/{n}"' in moved for n in ("a.txt", "b.txt", "c.txt")):
+        print(f"  {GREEN}✓{OFF} 고른 파일 3개를 한 번에 옮긴다")
+    else:
+        failures.append("한 번에 옮기기가 안 됐다")
+        print(f"  {RED}✗{OFF} 한 번에 옮기기가 안 됐다")
+
+    now = ["qa-bulk/moved/" + n for n in ("a.txt", "b.txt", "c.txt")]
+    mgr.http.post(f"{MANAGE}/files/{NEURO}/bulk",
+                  data=[("csrf", mgr.files_csrf(NEURO, "qa-bulk/moved/")),
+                        ("prefix", "qa-bulk/moved/"), ("action", "delete"),
+                        ("confirm", "2")] + [("keys", k) for k in now],
+                  allow_redirects=False, timeout=120)
+    checks += 1
+    if 'data-delete="qa-bulk/moved/a.txt"' in mgr.listing(NEURO, "qa-bulk/moved/"):
+        print(f"  {GREEN}✓{OFF} 개수를 잘못 적으면 한 개도 지우지 않는다")
+    else:
+        failures.append("개수 확인이 틀렸는데도 지워졌다")
+        print(f"  {RED}✗{OFF} 개수 확인 없이 지워졌다 — 위험")
+
+    mgr.http.post(f"{MANAGE}/files/{NEURO}/bulk",
+                  data=[("csrf", mgr.files_csrf(NEURO, "qa-bulk/moved/")),
+                        ("prefix", "qa-bulk/moved/"), ("action", "delete"),
+                        ("confirm", "3")] + [("keys", k) for k in now],
+                  allow_redirects=False, timeout=120)
+    checks += 1
+    if 'data-delete="qa-bulk/moved/a.txt"' not in mgr.listing(NEURO, "qa-bulk/moved/"):
+        print(f"  {GREEN}✓{OFF} 개수를 맞게 적으면 고른 것을 모두 지운다")
+    else:
+        failures.append("한 번에 지우기가 안 됐다")
+        print(f"  {RED}✗{OFF} 한 번에 지우기가 안 됐다")
+    mgr.file_post(NEURO, "delete", "", target="qa-bulk/", kind="folder", confirm="qa-bulk")
 
     print(f"\n일반 사용자 계정으로는 접근 관리자에 로그인되지 않는다  "
           f"{GREY}— 아니면 아무나 스스로에게 권한을 줄 수 있다{OFF}")

@@ -19,6 +19,7 @@ from urllib.parse import urlsplit
 from minio import Minio, MinioAdmin
 from minio.deleteobjects import DeleteObject
 from minio.commonconfig import CopySource
+from minio.versioningconfig import ENABLED, SUSPENDED, VersioningConfig
 from minio.credentials import StaticProvider
 from minio.crypto import decrypt, encrypt
 from minio.error import MinioAdminException, S3Error
@@ -167,8 +168,16 @@ class Store:
         parts = urlsplit(url)
         return parts.path + ("?" + parts.query if parts.query else "")
 
-    def presign_get(self, bucket: str, key: str, host: str, *, download=True) -> str:
-        """A URL the browser can follow to read one object, good for 5 minutes."""
+    def presign_get(
+        self, bucket: str, key: str, host: str, *, download=True, minutes=5
+    ) -> str:
+        """A URL that reads one object. Short-lived unless asked otherwise.
+
+        A share link is the same thing with a longer life: S3 allows at most
+        seven days, and the caller is expected to say which it wants out loud
+        rather than inherit a default.
+        """
+        minutes = max(1, min(minutes, 7 * 24 * 60))
         extra = None
         if download:
             name = key.rstrip("/").rsplit("/", 1)[-1] or "download"
@@ -176,7 +185,7 @@ class Store:
             extra = {"response-content-disposition": f'attachment; filename="{safe}"'}
         try:
             url = self._signer(host).presigned_get_object(
-                bucket, key, expires=timedelta(minutes=5), response_headers=extra
+                bucket, key, expires=timedelta(minutes=minutes), response_headers=extra
             )
         except S3Error as exc:
             raise StoreError(_unwrap(exc)) from exc
@@ -310,6 +319,160 @@ class Store:
         except S3Error as exc:
             raise StoreError(_unwrap(exc)) from exc
         return len(keys)
+
+    def search(
+        self, bucket: str, term: str, prefix: str = "", limit: int = 400
+    ) -> tuple[list[dict], bool]:
+        """Every key under `prefix` whose name contains `term`, case-ignored.
+
+        One recursive listing pass. Capped, and it says when it hit the cap,
+        because an unbounded answer on a large bucket is a page nobody can
+        read and a request nobody can cancel.
+        """
+        needle = term.lower()
+        out: list[dict] = []
+        try:
+            for obj in self._s3.list_objects(bucket, prefix=prefix, recursive=True):
+                name = obj.object_name
+                if name.endswith("/") or needle not in name.lower():
+                    continue
+                out.append(
+                    {
+                        "key": name,
+                        "name": name.rsplit("/", 1)[-1],
+                        "folder": name.rsplit("/", 1)[0] + "/" if "/" in name else "",
+                        "size": obj.size or 0,
+                        "modified": obj.last_modified,
+                    }
+                )
+                if len(out) >= limit:
+                    return out, True
+        except S3Error as exc:
+            raise StoreError(_unwrap(exc)) from exc
+        return out, False
+
+    def move_object(self, bucket: str, src: str, dst: str) -> None:
+        """Same as a rename, but across folders. Server-side copy, then delete."""
+        self.rename_object(bucket, src, dst)
+
+    def object_head(self, bucket: str, key: str) -> dict:
+        try:
+            st = self._s3.stat_object(bucket, key)
+        except S3Error as exc:
+            raise StoreError(_unwrap(exc)) from exc
+        return {
+            "key": key,
+            "size": st.size or 0,
+            "type": st.content_type or "application/octet-stream",
+            "modified": st.last_modified,
+            "etag": (st.etag or "").strip('"'),
+        }
+
+    # ── buckets ──────────────────────────────────────────────────────────
+    #
+    # S3 bucket names are a DNS label: MinIO will refuse a bad one, but the
+    # refusal arrives as a wall of XML, so the rules are checked here where
+    # they can be said in a sentence.
+
+    _BUCKET_OK = re.compile(r"^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$")
+
+    @classmethod
+    def check_bucket_name(cls, name: str) -> str | None:
+        """The reason this name is not allowed, or None if it is."""
+        if not 3 <= len(name) <= 63:
+            return "버킷 이름은 3~63자여야 합니다."
+        if not cls._BUCKET_OK.match(name):
+            return (
+                "버킷 이름에는 소문자, 숫자, 하이픈(-), 점(.)만 쓸 수 있고 "
+                "소문자나 숫자로 시작하고 끝나야 합니다."
+            )
+        if ".." in name or ".-" in name or "-." in name:
+            return "점과 하이픈을 붙여 쓸 수 없습니다."
+        if re.match(r"^\d+\.\d+\.\d+\.\d+$", name):
+            return "IP 주소 모양의 이름은 쓸 수 없습니다."
+        return None
+
+    def create_bucket(self, name: str, *, versioning=False, quota=0) -> None:
+        bad = self.check_bucket_name(name)
+        if bad:
+            raise StoreError(bad)
+        try:
+            if self._s3.bucket_exists(name):
+                raise StoreError(f"‘{name}’ 버킷은 이미 있습니다.")
+            self._s3.make_bucket(name)
+            if versioning:
+                self._s3.set_bucket_versioning(name, VersioningConfig(ENABLED))
+            if quota:
+                self._admin.bucket_quota_set(name, quota)
+        except (S3Error, MinioAdminException) as exc:
+            raise StoreError(_unwrap(exc)) from exc
+
+    def delete_bucket(self, name: str, *, empty_first=False) -> int:
+        """Remove a bucket. S3 refuses a non-empty one, so emptying is explicit."""
+        removed = 0
+        try:
+            if empty_first:
+                removed = self.delete_prefix_all(name)
+            self._s3.remove_bucket(name)
+        except S3Error as exc:
+            raise StoreError(_unwrap(exc)) from exc
+        return removed
+
+    def delete_prefix_all(self, bucket: str) -> int:
+        """Every object in a bucket, including versions where they exist."""
+        removed = 0
+        try:
+            while True:
+                batch = [
+                    DeleteObject(o.object_name, o.version_id)
+                    for o in self._s3.list_objects(
+                        bucket, recursive=True, include_version=True
+                    )
+                ]
+                if not batch:
+                    break
+                errors = list(self._s3.remove_objects(bucket, batch))
+                if errors:
+                    first = errors[0]
+                    raise StoreError(f"{first.object_name}: {first.message}")
+                removed += len(batch)
+                if len(batch) < 1000:
+                    break
+        except S3Error as exc:
+            raise StoreError(_unwrap(exc)) from exc
+        return removed
+
+    def bucket_settings(self, name: str) -> dict:
+        """Versioning and quota, each reported as unknown rather than guessed."""
+        out: dict = {"versioning": None, "quota": None}
+        try:
+            cfg = self._s3.get_bucket_versioning(name)
+            out["versioning"] = cfg.status == ENABLED
+        except S3Error:
+            pass
+        try:
+            q = self._admin.bucket_quota_get(name)
+            out["quota"] = (json.loads(q) or {}).get("quota", 0) if q else 0
+        except (MinioAdminException, S3Error, ValueError):
+            pass
+        return out
+
+    def set_versioning(self, name: str, on: bool) -> None:
+        try:
+            self._s3.set_bucket_versioning(
+                name, VersioningConfig(ENABLED if on else SUSPENDED)
+            )
+        except S3Error as exc:
+            raise StoreError(_unwrap(exc)) from exc
+
+    def set_quota(self, name: str, size: int) -> None:
+        try:
+            if size > 0:
+                self._admin.bucket_quota_set(name, size)
+            else:
+                self._admin.bucket_quota_clear(name)
+        except (MinioAdminException, S3Error) as exc:
+            raise StoreError(_unwrap(exc)) from exc
 
     def object_exists(self, bucket: str, key: str) -> bool:
         try:

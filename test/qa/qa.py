@@ -280,6 +280,7 @@ def main() -> int:
             "폴더 안": f"{BASE}/files/neuropathology-consortium?prefix=Hippocampus/",
             "폴더 권한 주기": f"{BASE}/files/neuropathology-consortium/grant?prefix=Hippocampus/",
             "설정": f"{BASE}/settings",
+            "파일 찾기": f"{BASE}/files/neuropathology-consortium/search?q=sample",
             "새로 만들기": f"{BASE}/people/new?kind=user",
         }
         widths = [1440, 1280, 900, 620, 390]
@@ -334,19 +335,33 @@ def main() -> int:
             }""")
             ok(f"{name}") if not dupes else bad(f"{name}", ", ".join(dupes[:5]))
 
-        head("글자 대비 — WCAG AA")
+        # Both themes, because a palette that only passes in one is a palette
+        # half the people reading this screen will struggle with.
         sel = ("h1, h2, th, td, .lede, .hint, .muted, .pill, .btn, .tabs a, "
                ".side nav a, .cmd code, .note, .seg label, .crumb, .who, "
-               ".card > header, .cmd-label, .empty, .brand .name, .brand .tag")
-        for name, url in pages.items():
-            page.goto(url, wait_until="networkidle")
-            low = [c for c in page.evaluate(CONTRAST_JS, sel) if c["ratio"] < c["need"]]
-            if not low:
-                ok(f"{name}")
-            else:
-                worst = sorted(low, key=lambda c: c["ratio"])[:3]
-                bad(f"{name}", "; ".join(
-                    f"{c['text']!r} {c['ratio']}:1 (필요 {c['need']})" for c in worst))
+               ".card > header, .cmd-label, .empty, .brand .name, .brand .tag, "
+               ".chip, .toolbar, .picked-bar, .kbd, .bucket-card .nm, "
+               ".bucket-card .stat, .switchbox, .preview-meta, .tally, .linklike")
+        for theme in ("light", "dark"):
+            head(f"글자 대비 — WCAG AA ({'밝게' if theme == 'light' else '어둡게'})")
+            page.goto(f"{BASE}/people", wait_until="networkidle")
+            page.evaluate("t => localStorage.setItem('bidas.manage.theme', t)", theme)
+            for name, url in pages.items():
+                page.goto(url, wait_until="networkidle")
+                got = page.eval_on_selector(
+                    ":root", "e => e.getAttribute('data-theme')")
+                if got != theme:
+                    bad(f"{name}", f"테마가 {got} 로 적용됨")
+                    continue
+                low = [c for c in page.evaluate(CONTRAST_JS, sel) if c["ratio"] < c["need"]]
+                if not low:
+                    ok(f"{name}")
+                else:
+                    worst = sorted(low, key=lambda c: c["ratio"])[:3]
+                    bad(f"{name}", "; ".join(
+                        f"{c['text']!r} {c['ratio']}:1 (필요 {c['need']})" for c in worst))
+        page.goto(f"{BASE}/people", wait_until="networkidle")
+        page.evaluate("localStorage.removeItem('bidas.manage.theme')")
 
         head("브라우저 콘솔과 네트워크")
         hard = [e for e in errors if "favicon" not in e]

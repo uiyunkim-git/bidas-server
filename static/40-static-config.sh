@@ -20,6 +20,32 @@ server {
     index index.html;
     access_log /var/log/nginx/access.log;
 
+    # /srv/web is a git checkout, so repository and build metadata sit beside
+    # the site's own files. Do not serve them. (Nuclei scan 2026-09-17, C-2/H-1/M-1)
+    # Dot-segments are matched at any depth, not just at the root: /analytics/
+    # carries .gitconfig, .gitattributes and .htaccess of its own.
+    # .well-known is exempt - ACME challenge path.
+    location ~ (?:^|/)\.(?!well-known/) {
+        return 404;
+    }
+    location ~* (?:^|/)(Dockerfile|docker-compose\.ya?ml)$ {
+        return 404;
+    }
+    # Editor and script backups (*.bak-<timestamp> and friends) are working-tree
+    # litter that no page links to.
+    location ~* (\.(bak|bak-[0-9-]+|old|orig|rej|swp|swo|save|tmp)|~)$ {
+        return 404;
+    }
+
+    # /srv/web/analytics/owa is a bundled, never-installed copy of Open Web
+    # Analytics 1.7.7 (no owa-config.php, only the -dist template). nginx has no
+    # PHP handler, so every .php under it is served as source text. No page on
+    # the site references it and the edge proxy logged no human request for it -
+    # only Oracle BI, VMware CVE and WordPress scanner probes. Serve none of it.
+    location ~ ^/analytics(/|$) {
+        return 404;
+    }
+
     # Files in /srv/overlay shadow the git checkout in /srv/web. The directory
     # index needs its own pair of locations: try_files cannot probe "/" against
     # two roots without risking an internal redirect loop.
