@@ -13,7 +13,12 @@ import re
 from dataclasses import dataclass
 from functools import lru_cache
 
+from datetime import timedelta
+from urllib.parse import urlsplit
+
 from minio import Minio, MinioAdmin
+from minio.deleteobjects import DeleteObject
+from minio.commonconfig import CopySource
 from minio.credentials import StaticProvider
 from minio.crypto import decrypt, encrypt
 from minio.error import MinioAdminException, S3Error
@@ -76,6 +81,9 @@ class Store:
             secure=secure,
         )
         self._s3 = Minio(endpoint, access_key, secret_key, secure=secure)
+        self._keys = (access_key, secret_key)
+        self._signers: dict[str, Minio] = {}
+        self._region: str | None = None
 
     # ── connection ───────────────────────────────────────────────────────
     def check_admin(self) -> dict:
@@ -120,6 +128,195 @@ class Store:
             return json.loads(self._admin.get_data_usage_info())
         except (MinioAdminException, S3Error, TypeError) as exc:
             raise StoreError(_unwrap(exc)) from exc
+
+
+    # ── the file explorer ────────────────────────────────────────────────
+    #
+    # Browsers talk to MinIO directly for the bytes. The proxy in front of
+    # this routes anything carrying X-Amz-Signature to the S3 backend, so a
+    # presigned URL works on the very origin this page is served from: no
+    # CORS, no second hostname, and a 100 GB download never passes through
+    # this process.
+
+    def _signer(self, host: str) -> Minio:
+        """A client that signs for the host the browser will actually send.
+
+        SigV4 covers the Host header, so the signature has to be made for the
+        name in the address bar rather than the one we reach MinIO by. It does
+        NOT cover the scheme, which is why the caller can hand the browser a
+        path and let it supply https itself.
+        """
+        if host not in self._signers:
+            # Without a region, presigning first asks the server for one --
+            # over the signing host, which is the browser's address and not
+            # necessarily one this process can open a socket to. Resolve it
+            # once over the connection that does work, and signing becomes
+            # pure arithmetic with no network call at all.
+            if self._region is None:
+                try:
+                    self._region = self._s3._get_region(self.buckets()[0]) or "us-east-1"
+                except (S3Error, IndexError, AttributeError):
+                    self._region = "us-east-1"
+            self._signers[host] = Minio(
+                host, *self._keys, secure=True, region=self._region
+            )
+        return self._signers[host]
+
+    @staticmethod
+    def _relative(url: str) -> str:
+        parts = urlsplit(url)
+        return parts.path + ("?" + parts.query if parts.query else "")
+
+    def presign_get(self, bucket: str, key: str, host: str, *, download=True) -> str:
+        """A URL the browser can follow to read one object, good for 5 minutes."""
+        extra = None
+        if download:
+            name = key.rstrip("/").rsplit("/", 1)[-1] or "download"
+            safe = name.encode("utf-8", "ignore").decode("latin-1", "ignore")
+            extra = {"response-content-disposition": f'attachment; filename="{safe}"'}
+        try:
+            url = self._signer(host).presigned_get_object(
+                bucket, key, expires=timedelta(minutes=5), response_headers=extra
+            )
+        except S3Error as exc:
+            raise StoreError(_unwrap(exc)) from exc
+        return self._relative(url)
+
+    def presign_put(self, bucket: str, key: str, host: str) -> str:
+        """A URL the browser can PUT one object to, good for an hour."""
+        try:
+            url = self._signer(host).presigned_put_object(
+                bucket, key, expires=timedelta(hours=1)
+            )
+        except S3Error as exc:
+            raise StoreError(_unwrap(exc)) from exc
+        return self._relative(url)
+
+    def entries(
+        self, bucket: str, prefix: str = "", after: str | None = None, limit: int = 300
+    ) -> tuple[list[str], list[dict], str | None]:
+        """One page of one level: (folders, files, where the next page starts).
+
+        Delimited, so the cost does not grow with what is deeper in the tree.
+        """
+        folders: list[str] = []
+        files: list[dict] = []
+        last = None
+        try:
+            it = self._s3.list_objects(
+                bucket, prefix=prefix, recursive=False, start_after=after
+            )
+            for obj in it:
+                last = obj.object_name
+                if obj.object_name.endswith("/"):
+                    if obj.object_name != prefix:
+                        folders.append(obj.object_name)
+                else:
+                    files.append(
+                        {
+                            "key": obj.object_name,
+                            "name": obj.object_name[len(prefix):],
+                            "size": obj.size or 0,
+                            "modified": obj.last_modified,
+                        }
+                    )
+                if len(folders) + len(files) >= limit:
+                    return sorted(folders), files, last
+        except S3Error as exc:
+            raise StoreError(_unwrap(exc)) from exc
+        return sorted(folders), files, None
+
+    def make_folder(self, bucket: str, prefix: str) -> None:
+        """A folder is a zero-byte key ending in '/' -- what the console makes."""
+        import io
+
+        if not prefix.endswith("/"):
+            prefix += "/"
+        try:
+            self._s3.put_object(bucket, prefix, io.BytesIO(b""), 0)
+        except S3Error as exc:
+            raise StoreError(_unwrap(exc)) from exc
+
+    def delete_object(self, bucket: str, key: str) -> int:
+        try:
+            self._s3.remove_object(bucket, key)
+        except S3Error as exc:
+            raise StoreError(_unwrap(exc)) from exc
+        return 1
+
+    def delete_prefix(self, bucket: str, prefix: str) -> int:
+        """Every key under a folder, in batches. Returns how many went."""
+        if not prefix.endswith("/"):
+            raise StoreError("폴더 경로는 '/'로 끝나야 합니다.")
+        removed = 0
+        try:
+            while True:
+                batch = [
+                    DeleteObject(o.object_name)
+                    for o in self._s3.list_objects(bucket, prefix=prefix, recursive=True)
+                ]
+                if not batch:
+                    break
+                errors = list(self._s3.remove_objects(bucket, batch))
+                if errors:
+                    first = errors[0]
+                    raise StoreError(f"{first.object_name}: {first.message}")
+                removed += len(batch)
+                if len(batch) < 1000:
+                    break
+        except S3Error as exc:
+            raise StoreError(_unwrap(exc)) from exc
+        return removed
+
+    def rename_object(self, bucket: str, src: str, dst: str) -> None:
+        """Server-side copy then delete; the bytes never move through here."""
+        if src == dst:
+            return
+        try:
+            self._s3.stat_object(bucket, src)
+        except S3Error as exc:
+            raise StoreError(_unwrap(exc)) from exc
+        try:
+            self._s3.copy_object(bucket, dst, CopySource(bucket, src))
+            self._s3.remove_object(bucket, src)
+        except S3Error as exc:
+            raise StoreError(_unwrap(exc)) from exc
+
+    def rename_prefix(self, bucket: str, src: str, dst: str, limit: int = 2000) -> int:
+        """Rename a folder by copying every key under it.
+
+        Refused past `limit`: each key is a separate server-side copy, so a
+        large folder would hold this request open for minutes and leave a
+        half-renamed folder behind if it timed out. `mc mv` is the right tool
+        there, and the screen says so.
+        """
+        if not (src.endswith("/") and dst.endswith("/")):
+            raise StoreError("폴더 경로는 '/'로 끝나야 합니다.")
+        try:
+            keys = [
+                o.object_name
+                for o in self._s3.list_objects(bucket, prefix=src, recursive=True)
+            ]
+            if len(keys) > limit:
+                raise StoreError(
+                    f"이 폴더에는 파일이 {len(keys):,}개 있습니다. "
+                    f"{limit:,}개를 넘으면 화면에서 옮기지 않습니다 — "
+                    f"mc mv 로 옮겨 주세요."
+                )
+            for key in keys:
+                self._s3.copy_object(bucket, dst + key[len(src):], CopySource(bucket, key))
+            for key in keys:
+                self._s3.remove_object(bucket, key)
+        except S3Error as exc:
+            raise StoreError(_unwrap(exc)) from exc
+        return len(keys)
+
+    def object_exists(self, bucket: str, key: str) -> bool:
+        try:
+            self._s3.stat_object(bucket, key)
+            return True
+        except S3Error:
+            return False
 
     # ── people ───────────────────────────────────────────────────────────
     def users(self) -> list[Subject]:

@@ -28,6 +28,7 @@
   <a href="?tab=access" {% if tab == 'access' %}aria-current="page"{% endif %}>폴더 권한</a>
   <a href="?tab=reach" {% if tab == 'reach' %}aria-current="page"{% endif %}>볼 수 있는 것</a>
   <a href="?tab=account" {% if tab == 'account' %}aria-current="page"{% endif %}>계정</a>
+  <a href="?tab=policy" {% if tab == 'policy' %}aria-current="page"{% endif %}>정책 원문</a>
 </div>
 
 {% if tab == 'reach' %}
@@ -35,6 +36,17 @@
 
 {% elif tab == 'account' %}
   {% include "_account.html" %}
+
+{% elif tab == 'policy' %}
+  {#  What the folder table above actually wrote. Here so an operator can
+      check it or paste it into a ticket -- never to be edited by hand.  #}
+  <div class="card">
+    <header>{{ subject.managed_policy }}
+      <span class="sub">위 표에서 자동으로 만든 문서입니다 · 읽기 전용</span></header>
+    {% if doc %}<pre class="doc">{{ doc }}</pre>
+    {% else %}<div class="empty"><strong>아직 권한이 없어 정책이 없습니다</strong>
+      ‘폴더 권한’ 탭에서 폴더를 고르면 여기에 문서가 생깁니다.</div>{% endif %}
+  </div>
 
 {% else %}
 <form method="post" action="{{ base }}/people/{{ subject.kind }}/{{ quote(subject.name) }}/access"

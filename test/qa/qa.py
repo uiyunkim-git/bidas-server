@@ -232,6 +232,41 @@ def main() -> int:
         ok("새로고침해도 고른 클라이언트를 기억한다") if remembered == "true" else \
             bad("새로고침하면 선택이 풀린다", str(remembered))
 
+        # ── 5b. the file explorer's destructive paths ───────────────────
+        head("파일 관리 — 지우기는 이름을 다 칠 때까지 잠겨 있다")
+        page.goto(f"{BASE}/files/neuropathology-consortium?prefix=Hippocampus/",
+                  wait_until="networkidle")
+
+        page.click("[data-delete][data-kind=folder]")
+        page.wait_for_selector("#deleter[open]", timeout=10000)
+        go = page.locator("#deleter button[type=submit]")
+        ok("확인 전에는 지우기 버튼이 잠겨 있다") if go.is_disabled() else \
+            bad("확인 문구 없이도 지우기를 누를 수 있다", "버튼이 활성 상태")
+
+        leaf = page.eval_on_selector("#deleter [data-leaf]", "e => e.textContent")
+        page.fill("#deleter [name=confirm]", "틀린이름")
+        ok("이름이 다르면 계속 잠겨 있다") if go.is_disabled() else \
+            bad("이름이 달라도 버튼이 열린다", "버튼이 활성 상태")
+
+        page.fill("#deleter [name=confirm]", leaf)
+        ok("이름을 맞게 치면 열린다") if not go.is_disabled() else \
+            bad("맞게 쳤는데도 잠겨 있다", "버튼이 비활성 상태")
+
+        page.wait_for_function(
+            "() => /파일 .*개/.test(document.querySelector('#deleter [data-tally]').textContent)",
+            timeout=15000)
+        tally = page.eval_on_selector("#deleter [data-tally]", "e => e.textContent")
+        ok(f"지우기 전에 사라질 양을 알려 준다  [90m{tally.strip()}[0m") if "개" in tally else \
+            bad("폴더 안에 무엇이 있는지 말해 주지 않는다", tally)
+        page.keyboard.press("Escape")
+
+        head("파일 관리 — 올리기는 브라우저가 MinIO로 바로 보낸다")
+        page.click("[data-open=upload]")
+        page.wait_for_selector("#upload[open]", timeout=10000)
+        ok("파일을 끌어다 놓는 자리가 있다") if page.locator("#drop").is_visible() else \
+            bad("업로드 영역이 보이지 않는다", "")
+        page.keyboard.press("Escape")
+
         # ── 6. every page: overflow, names, ids, contrast ────────────────
         pages = {
             "사람 목록": f"{BASE}/people",
@@ -239,8 +274,12 @@ def main() -> int:
             "폴더 권한": f"{subject}?tab=access",
             "볼 수 있는 것": f"{subject}?tab=reach",
             "계정": f"{subject}?tab=account",
-            "사용량": f"{BASE}/usage",
-            "고급": f"{BASE}/advanced",
+            "정책 원문": f"{subject}?tab=policy",
+            "버킷 목록": f"{BASE}/files",
+            "폴더 탐색": f"{BASE}/files/neuropathology-consortium",
+            "폴더 안": f"{BASE}/files/neuropathology-consortium?prefix=Hippocampus/",
+            "폴더 권한 주기": f"{BASE}/files/neuropathology-consortium/grant?prefix=Hippocampus/",
+            "설정": f"{BASE}/settings",
             "새로 만들기": f"{BASE}/people/new?kind=user",
         }
         widths = [1440, 1280, 900, 620, 390]

@@ -93,6 +93,27 @@ class Manager:
         assert key in rows, f"{key} not offered by the app (saw {sorted(rows)})"
         return rows[key]
 
+    def files_csrf(self, bucket: str, prefix: str = "") -> str:
+        html = self.http.get(f"{MANAGE}/files/{bucket}", params={"prefix": prefix},
+                             timeout=30).text
+        m = re.search(r'name="csrf" value="([^"]+)"', html)
+        assert m, "no csrf token on the browse page"
+        return m.group(1)
+
+    def listing(self, bucket: str, prefix: str = "") -> str:
+        return self.http.get(f"{MANAGE}/files/{bucket}", params={"prefix": prefix},
+                             timeout=30).text
+
+    def has_row(self, bucket: str, prefix: str, target: str) -> bool:
+        """Is there really a row for this key? The flash echoes names back,
+        so a plain substring search would see a file it had just deleted."""
+        return f'data-delete="{target}"' in self.listing(bucket, prefix)
+
+    def file_post(self, bucket: str, action: str, prefix: str, **fields):
+        data = {"csrf": self.files_csrf(bucket, prefix), "prefix": prefix, **fields}
+        return self.http.post(f"{MANAGE}/files/{bucket}/{action}", data=data,
+                              allow_redirects=False, timeout=120)
+
     def set_grants(
         self,
         kind: str,
@@ -550,6 +571,122 @@ def main() -> int:
         if not ok:
             failures.append(f"잠근 계정 / {client.name}: {desc}")
     mgr.set_status(member, True)
+
+    print(f"\n파일 관리 — 브라우저가 MinIO와 직접 주고받는다")
+    BK, PX = NEURO, "qa-files/"
+
+    # a folder, made the way the console makes one
+    mgr.file_post(BK, "folder", "", name="qa-files")
+    checks += 1
+    if mgr.has_row(BK, "", PX):
+        print(f"  {GREEN}✓{OFF} 새 폴더가 목록에 나온다")
+    else:
+        failures.append("새 폴더가 목록에 나오지 않는다")
+        print(f"  {RED}✗{OFF} 새 폴더가 목록에 없다")
+
+    # upload: the app hands out a URL, the bytes go straight to MinIO
+    r = mgr.http.post(f"{MANAGE}/files/{BK}/upload-url",
+                      data={"csrf": mgr.files_csrf(BK, PX), "prefix": PX,
+                            "name": "note.txt"}, timeout=30)
+    url = r.json().get("url", "")
+    checks += 1
+    if url.startswith("/") and "X-Amz-Signature" in url:
+        print(f"  {GREEN}✓{OFF} 업로드 주소가 상대 경로 presigned URL이다")
+    else:
+        failures.append(f"업로드 주소가 이상하다: {url[:60]}")
+        print(f"  {RED}✗{OFF} 업로드 주소가 이상하다")
+
+    origin = re.match(r"(https?://[^/]+)", MANAGE).group(1)
+    put = requests.put(origin + url, data=b"qa\n", timeout=60)
+    checks += 1
+    if put.status_code == 200:
+        print(f"  {GREEN}✓{OFF} 브라우저가 앱을 거치지 않고 올린다")
+    else:
+        failures.append(f"presigned PUT 실패: {put.status_code}")
+        print(f"  {RED}✗{OFF} presigned PUT {put.status_code}")
+
+    # download comes back as a redirect to a presigned URL, not a proxied body
+    d = mgr.http.get(f"{MANAGE}/files/{BK}/download",
+                     params={"key": PX + "note.txt"}, allow_redirects=False, timeout=30)
+    checks += 1
+    loc = d.headers.get("location", "")
+    if d.status_code == 303 and loc.startswith("/") and "X-Amz-Signature" in loc:
+        print(f"  {GREEN}✓{OFF} 내려받기도 presigned URL로 넘긴다")
+    else:
+        failures.append(f"내려받기가 presigned URL이 아니다: {d.status_code}")
+        print(f"  {RED}✗{OFF} 내려받기가 presigned URL이 아니다")
+
+    checks += 1
+    body = requests.get(origin + loc, timeout=60)
+    if body.status_code == 200 and body.content == b"qa\n":
+        print(f"  {GREEN}✓{OFF} 올린 내용이 그대로 돌아온다")
+    else:
+        failures.append("내려받은 내용이 다르다")
+        print(f"  {RED}✗{OFF} 내려받은 내용이 다르다")
+
+    # rename
+    mgr.file_post(BK, "rename", PX, target=PX + "note.txt", kind="file",
+                  name="renamed.txt")
+    checks += 1
+    if mgr.has_row(BK, PX, PX + "renamed.txt") and not mgr.has_row(BK, PX, PX + "note.txt"):
+        print(f"  {GREEN}✓{OFF} 이름을 바꾸면 옛 이름은 사라진다")
+    else:
+        failures.append("이름 바꾸기가 반영되지 않았다")
+        print(f"  {RED}✗{OFF} 이름 바꾸기가 반영되지 않았다")
+
+    # granting straight from a folder lands in that person's real permissions
+    checks += 1
+    if not check(Mc(Who(user, PW)), ("get", BK, PX + "renamed.txt"), False)[0]:
+        failures.append("권한을 주기 전인데 이미 읽힌다")
+        print(f"  {RED}✗{OFF} 권한을 주기 전인데 이미 읽힌다")
+    else:
+        print(f"  {GREEN}✓{OFF} 권한을 주기 전에는 읽지 못한다")
+
+    mgr.http.post(f"{MANAGE}/files/{BK}/grant",
+                  data={"csrf": mgr.files_csrf(BK, PX), "prefix": PX,
+                        "subject": f"user:{user}", "level": "read"},
+                  allow_redirects=False, timeout=60)
+    time.sleep(0.5)
+    checks += 1
+    if check(Mc(Who(user, PW)), ("get", BK, PX + "renamed.txt"), True)[0]:
+        print(f"  {GREEN}✓{OFF} 폴더 화면에서 준 권한이 S3에 바로 적용된다")
+    else:
+        failures.append("폴더 화면에서 준 권한이 적용되지 않았다")
+        print(f"  {RED}✗{OFF} 폴더 화면에서 준 권한이 적용되지 않았다")
+
+    checks += 1
+    if check(Mc(Who(user, PW)), ("put", BK, PX + "nope.txt"), False)[0]:
+        print(f"  {GREEN}✓{OFF} 읽기로 준 권한은 쓰기까지 열어주지 않는다")
+    else:
+        failures.append("읽기만 줬는데 쓰기가 된다")
+        print(f"  {RED}✗{OFF} 읽기만 줬는데 쓰기가 된다")
+
+    # delete refuses unless the name is typed back
+    mgr.file_post(BK, "delete", PX, target=PX + "renamed.txt", kind="file",
+                  confirm="wrong")
+    checks += 1
+    if mgr.has_row(BK, PX, PX + "renamed.txt"):
+        print(f"  {GREEN}✓{OFF} 이름을 잘못 적으면 지우지 않는다")
+    else:
+        failures.append("확인 문구가 틀렸는데도 지워졌다")
+        print(f"  {RED}✗{OFF} 확인 없이 지워졌다 — 위험")
+
+    mgr.file_post(BK, "delete", PX, target=PX + "renamed.txt", kind="file",
+                  confirm="renamed.txt")
+    checks += 1
+    if not mgr.has_row(BK, PX, PX + "renamed.txt"):
+        print(f"  {GREEN}✓{OFF} 이름을 맞게 적으면 지운다")
+    else:
+        failures.append("확인했는데도 지워지지 않았다")
+        print(f"  {RED}✗{OFF} 지워지지 않았다")
+
+    mgr.file_post(BK, "delete", "", target=PX, kind="folder", confirm="qa-files")
+    checks += 1
+    if not mgr.has_row(BK, "", PX):
+        print(f"  {GREEN}✓{OFF} 폴더를 지우면 안의 파일까지 사라진다")
+    else:
+        failures.append("폴더가 지워지지 않았다")
+        print(f"  {RED}✗{OFF} 폴더가 지워지지 않았다")
 
     print(f"\n일반 사용자 계정으로는 접근 관리자에 로그인되지 않는다  "
           f"{GREY}— 아니면 아무나 스스로에게 권한을 줄 수 있다{OFF}")

@@ -1,0 +1,80 @@
+{% extends "base.html" %}
+{% import "_macros.html" as m with context %}
+{% import "_icons.html" as i %}
+{% set nav = 'files' %}
+{% block title %}권한 — {{ bucket }}{% endblock %}
+{% block crumb %}
+<div class="crumb">
+  <a href="{{ base }}/files">파일</a>
+  {% for c in crumbs %}{{ i.icon('chevron') }}<a href="{{ base }}/files/{{ quote(bucket) }}?prefix={{ quote(c.prefix) }}">{{ c.label }}</a>{% endfor %}
+</div>
+{% endblock %}
+{% block heading %}이 {{ '폴더' if prefix else '버킷' }}의 권한
+  <span class="sub mono">{{ bucket }}/{{ prefix }}</span>{% endblock %}
+{% block acts %}
+  <a class="btn" href="{{ base }}/files/{{ quote(bucket) }}?prefix={{ quote(prefix) }}">폴더로 돌아가기</a>
+{% endblock %}
+{% block body %}
+
+<div class="card">
+  <header>지금 여기에 들어올 수 있는 사람</header>
+  <table class="rows">
+    {% if holders %}
+    <thead><tr><th>누구</th><th>권한</th><th>어디서 왔나</th></tr></thead>
+    <tbody>
+      {% for h in holders %}
+      <tr>
+        <td class="name-cell">
+          <a href="{{ base }}/people/{{ h.kind }}/{{ quote(h.name) }}">{{ h.name }}</a>
+          {% if h.kind == 'group' %}<span class="pill off">그룹</span>{% endif %}
+        </td>
+        <td>{{ m.level_pill(h.level) }}</td>
+        <td class="muted">{% if h.inherited %}상위 <span class="mono">{{ h.inherited }}</span> 에서{% else %}여기에 직접{% endif %}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+    {% else %}
+    <tbody><tr><td><div class="empty">
+      <strong>아직 아무도 들어올 수 없습니다</strong>
+      아래에서 사람이나 그룹을 골라 권한을 주세요.</div></td></tr></tbody>
+    {% endif %}
+  </table>
+</div>
+
+<div class="card" style="max-width:620px">
+  <header>권한 주기 · 바꾸기</header>
+  <div class="body">
+    <form method="post" action="{{ base }}/files/{{ quote(bucket) }}/grant">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <input type="hidden" name="prefix" value="{{ prefix }}">
+      <label class="field"><span>누구에게</span>
+        <select name="subject" required>
+          <option value="" disabled selected>고르세요</option>
+          {% if groups %}<optgroup label="그룹">
+            {% for g in groups %}<option value="group:{{ g.name }}">{{ g.name }} ({{ g.members|length }}명)</option>{% endfor %}
+          </optgroup>{% endif %}
+          <optgroup label="사용자">
+            {% for u in users %}<option value="user:{{ u.name }}">{{ u.name }}</option>{% endfor %}
+          </optgroup>
+        </select>
+        <div class="hint">그룹에 주면 그 그룹의 모든 구성원에게 한 번에 적용됩니다.</div>
+      </label>
+
+      <label class="field" style="margin-top:14px"><span>무엇을</span>
+        <span class="seg wide">
+          {% for value, label in LEVELS %}
+          <input type="radio" id="lvl-{{ value }}" name="level" value="{{ value }}" {% if value == 'read' %}checked{% endif %}>
+          <label for="lvl-{{ value }}">{{ label }}</label>
+          {% endfor %}
+        </span>
+        <div class="hint"><b>쓰기</b>는 읽기를 포함합니다. <b>없음</b>을 고르면 이 {{ '폴더' if prefix else '버킷' }}에
+          직접 준 권한만 거둡니다 — 상위에서 물려받은 권한은 그대로 남습니다.</div>
+      </label>
+
+      <div class="btn-row" style="margin-top:16px">
+        <button class="btn primary" type="submit">저장</button>
+      </div>
+    </form>
+  </div>
+</div>
+{% endblock %}

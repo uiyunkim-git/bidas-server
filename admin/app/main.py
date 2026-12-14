@@ -15,7 +15,12 @@ from dataclasses import dataclass, field
 from urllib.parse import quote
 
 from fastapi import FastAPI, Form, Request
-from fastapi.responses import HTMLResponse, RedirectResponse, Response
+from fastapi.responses import (
+    HTMLResponse,
+    JSONResponse,
+    RedirectResponse,
+    Response,
+)
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
@@ -324,6 +329,7 @@ def subject_page(request: Request, kind: str, name: str, tab: str = "access", ex
         keys = store.access_keys(name) if kind == "user" else []
         effective = store.effective_access(subject) if kind == "user" else [(spec, "그룹")]
         all_users = [u.name for u in store.users()] if kind == "group" else []
+        doc = store.policy_doc(subject.managed_policy) if tab == "policy" else None
     except StoreError as exc:
         return page(request, "error.html", message=str(exc))
     return page(
@@ -339,6 +345,7 @@ def subject_page(request: Request, kind: str, name: str, tab: str = "access", ex
         root_blocked=_root_blocked(effective),
         expand=expand,
         all_users=all_users,
+        doc=json.dumps(doc, indent=2, ensure_ascii=False) if doc else "",
     )
 
 
@@ -629,8 +636,31 @@ async def set_members(request: Request, name: str):
 
 
 # ── usage ────────────────────────────────────────────────────────────────
-@app.get("/usage", response_class=HTMLResponse)
-def usage(request: Request, bucket: str = ""):
+# ── files ────────────────────────────────────────────────────────────────
+#
+# The bytes never pass through this process. Listing and renaming happen here
+# because they are cheap metadata calls, but reads and writes are handed to
+# the browser as presigned URLs: the proxy routes anything carrying
+# X-Amz-Signature straight to MinIO, so they work on this very origin.
+
+
+def _browser_host(request: Request) -> str:
+    """The host the browser will put in the Host header, which SigV4 signs."""
+    fwd = request.headers.get("x-forwarded-host", "")
+    return (fwd.split(",")[0].strip() if fwd else "") or request.url.netloc
+
+
+def _crumbs(bucket: str, prefix: str) -> list[dict]:
+    out = [{"label": bucket, "prefix": ""}]
+    walked = ""
+    for part in [p for p in prefix.split("/") if p]:
+        walked += part + "/"
+        out.append({"label": part, "prefix": walked})
+    return out
+
+
+@app.get("/files", response_class=HTMLResponse)
+def files_root(request: Request):
     session = current(request)
     if session is None:
         return need_login(request)
@@ -640,13 +670,267 @@ def usage(request: Request, bucket: str = ""):
         buckets = store.buckets()
     except StoreError as exc:
         return page(request, "error.html", message=str(exc))
-    per_bucket = raw.get("bucketsUsageInfo", {}) or {}
+    per = raw.get("bucketsUsageInfo", {}) or {}
+    rows = [
+        {
+            "bucket": b,
+            "size": (per.get(b) or {}).get("size", 0),
+            "objects": (per.get(b) or {}).get("objectsCount", 0),
+        }
+        for b in buckets
+    ]
+    rows.sort(key=lambda r: -r["size"])
+    return page(request, "files.html", rows=rows, nav="files")
+
+
+@app.get("/files/{bucket}", response_class=HTMLResponse)
+def files_in(request: Request, bucket: str, prefix: str = "", after: str = ""):
+    session = current(request)
+    if session is None:
+        return need_login(request)
+    store = session.store()
+    prefix = normalise_prefix(prefix)
+    try:
+        folders, objects, next_after = store.entries(bucket, prefix, after or None)
+    except StoreError as exc:
+        return page(request, "error.html", message=str(exc))
+    return page(
+        request,
+        "browse.html",
+        nav="files",
+        bucket=bucket,
+        prefix=prefix,
+        crumbs=_crumbs(bucket, prefix),
+        folders=[{"prefix": f, "name": f[len(prefix):].rstrip("/")} for f in folders],
+        objects=objects,
+        next_after=next_after or "",
+    )
+
+
+@app.get("/files/{bucket}/download")
+def files_download(request: Request, bucket: str, key: str):
+    session = current(request)
+    if session is None:
+        return need_login(request)
+    try:
+        url = session.store().presign_get(bucket, key, _browser_host(request))
+    except StoreError as exc:
+        return page(request, "error.html", message=str(exc))
+    return RedirectResponse(url, status_code=303)
+
+
+@app.post("/files/{bucket}/upload-url")
+def files_upload_url(
+    request: Request, bucket: str, csrf: str = Form(...),
+    prefix: str = Form(""), name: str = Form(...),
+):
+    session = current(request)
+    if session is None or not check_csrf(request, csrf):
+        return JSONResponse({"error": "세션이 만료되었습니다. 새로고침해 주세요."}, 403)
+    leaf = name.replace("\\", "/").rsplit("/", 1)[-1].strip()
+    if not leaf or leaf in (".", ".."):
+        return JSONResponse({"error": "파일 이름이 올바르지 않습니다."}, 400)
+    key = normalise_prefix(prefix) + leaf
+    try:
+        url = session.store().presign_put(bucket, key, _browser_host(request))
+    except StoreError as exc:
+        return JSONResponse({"error": str(exc)}, 400)
+    return JSONResponse({"url": url, "key": key})
+
+
+@app.post("/files/{bucket}/folder")
+def files_new_folder(
+    request: Request, bucket: str, csrf: str = Form(...),
+    prefix: str = Form(""), name: str = Form(...),
+):
+    session = current(request)
+    if session is None or not check_csrf(request, csrf):
+        return need_login(request)
+    here = normalise_prefix(prefix)
+    leaf = name.strip().strip("/")
+    back = f"{BASE_PATH}/files/{quote(bucket)}?prefix={quote(here)}"
+    if not leaf or "/" in leaf:
+        session.flash = "폴더 이름에 '/'는 쓸 수 없습니다."
+        return RedirectResponse(back, status_code=303)
+    try:
+        session.store().make_folder(bucket, here + leaf)
+        session.flash = f"‘{leaf}’ 폴더를 만들었습니다."
+    except StoreError as exc:
+        session.flash = f"만들지 못했습니다: {exc}"
+    return RedirectResponse(back, status_code=303)
+
+
+@app.get("/files/{bucket}/stat")
+def files_stat(request: Request, bucket: str, prefix: str):
+    """How much a folder holds -- asked for just before offering to delete it.
+
+    Counting walks every key, so it is deliberately not part of the listing:
+    one folder at a time, only when somebody is about to destroy it.
+    """
+    session = current(request)
+    if session is None:
+        return JSONResponse({"error": "세션이 만료되었습니다."}, 403)
+    try:
+        count, size = session.store().folder_stats(bucket, normalise_prefix(prefix))
+    except StoreError as exc:
+        return JSONResponse({"error": str(exc)}, 400)
+    return JSONResponse({"objects": count, "bytes": size})
+
+
+@app.post("/files/{bucket}/delete")
+def files_delete(
+    request: Request, bucket: str, csrf: str = Form(...), prefix: str = Form(""),
+    target: str = Form(...), kind: str = Form("file"), confirm: str = Form(""),
+):
+    session = current(request)
+    if session is None or not check_csrf(request, csrf):
+        return need_login(request)
+    here = normalise_prefix(prefix)
+    back = f"{BASE_PATH}/files/{quote(bucket)}?prefix={quote(here)}"
+    leaf = target.rstrip("/").rsplit("/", 1)[-1]
+    # Deleting is the one thing here that cannot be undone -- versioning is off
+    # on this deployment -- so the name has to be typed, not just clicked.
+    if confirm.strip() != leaf:
+        session.flash = "지우려면 이름을 똑같이 입력해 주세요. 아무것도 지우지 않았습니다."
+        return RedirectResponse(back, status_code=303)
+    try:
+        if kind == "folder":
+            n = session.store().delete_prefix(bucket, normalise_prefix(target))
+            session.flash = f"‘{leaf}’ 폴더와 그 안의 파일 {n:,}개를 지웠습니다."
+        else:
+            session.store().delete_object(bucket, target)
+            session.flash = f"‘{leaf}’ 를 지웠습니다."
+    except StoreError as exc:
+        session.flash = f"지우지 못했습니다: {exc}"
+    return RedirectResponse(back, status_code=303)
+
+
+@app.post("/files/{bucket}/rename")
+def files_rename(
+    request: Request, bucket: str, csrf: str = Form(...), prefix: str = Form(""),
+    target: str = Form(...), kind: str = Form("file"), name: str = Form(...),
+):
+    session = current(request)
+    if session is None or not check_csrf(request, csrf):
+        return need_login(request)
+    here = normalise_prefix(prefix)
+    back = f"{BASE_PATH}/files/{quote(bucket)}?prefix={quote(here)}"
+    leaf = name.strip().strip("/")
+    if not leaf or "/" in leaf:
+        session.flash = "이름에 '/'는 쓸 수 없습니다."
+        return RedirectResponse(back, status_code=303)
+    store = session.store()
+    try:
+        if kind == "folder":
+            src = normalise_prefix(target)
+            n = store.rename_prefix(bucket, src, here + leaf + "/")
+            session.flash = f"폴더 이름을 ‘{leaf}’ 로 바꿨습니다. 파일 {n:,}개를 옮겼습니다."
+        else:
+            dst = here + leaf
+            if store.object_exists(bucket, dst):
+                session.flash = f"‘{leaf}’ 라는 파일이 이미 있습니다."
+                return RedirectResponse(back, status_code=303)
+            store.rename_object(bucket, target, dst)
+            session.flash = f"이름을 ‘{leaf}’ 로 바꿨습니다."
+    except StoreError as exc:
+        session.flash = f"바꾸지 못했습니다: {exc}"
+    return RedirectResponse(back, status_code=303)
+
+
+@app.get("/files/{bucket}/grant", response_class=HTMLResponse)
+def files_grant_form(request: Request, bucket: str, prefix: str = ""):
+    session = current(request)
+    if session is None:
+        return need_login(request)
+    store = session.store()
+    prefix = normalise_prefix(prefix)
+    try:
+        users = store.users()
+        groups = store.groups()
+        holders = []
+        for subject in list(groups) + list(users):
+            spec = store.access_of(subject)
+            level = _own_level(spec, bucket, prefix)
+            via = spec.inherited_from(bucket, prefix)
+            if level != NONE or via:
+                holders.append(
+                    {
+                        "kind": subject.kind,
+                        "name": subject.name,
+                        "level": level if level != NONE else via.level,
+                        "inherited": None if level != NONE else via.label,
+                    }
+                )
+    except StoreError as exc:
+        return page(request, "error.html", message=str(exc))
+    return page(
+        request,
+        "grant.html",
+        nav="files",
+        bucket=bucket,
+        prefix=prefix,
+        crumbs=_crumbs(bucket, prefix),
+        users=users,
+        groups=groups,
+        holders=holders,
+    )
+
+
+@app.post("/files/{bucket}/grant")
+def files_grant(
+    request: Request, bucket: str, csrf: str = Form(...), prefix: str = Form(""),
+    subject: str = Form(...), level: str = Form(...),
+):
+    session = current(request)
+    if session is None or not check_csrf(request, csrf):
+        return need_login(request)
+    here = normalise_prefix(prefix)
+    kind, _, name = subject.partition(":")
+    back = f"{BASE_PATH}/files/{quote(bucket)}/grant?prefix={quote(here)}"
+    store = session.store()
+    try:
+        who = store.subject(kind, name)
+        spec = store.access_of(who)
+        kept = [g for g in spec.grants if not (g.bucket == bucket and g.prefix == here)]
+        if level in (READ, WRITE):
+            kept.append(Grant(bucket=bucket, prefix=here, level=level))
+        store.save_access(who, AccessSpec(tuple(kept), spec.browsable))
+        where = f"{bucket}/{here}" if here else bucket
+        session.flash = (
+            f"{name} 의 {where} 권한을 "
+            + {READ: "읽기", WRITE: "읽기+쓰기"}.get(level, "없음")
+            + " 로 바꿨습니다."
+        )
+    except (StoreError, PolicyError) as exc:
+        session.flash = f"바꾸지 못했습니다: {exc}"
+    return RedirectResponse(back, status_code=303)
+
+
+# ── settings: usage, keys, and the policies this tool did not write ──────
+@app.get("/settings", response_class=HTMLResponse)
+def settings(request: Request, bucket: str = "", policy: str = ""):
+    session = current(request)
+    if session is None:
+        return need_login(request)
+    store = session.store()
+    try:
+        raw = store.usage()
+        buckets = store.buckets()
+        unmanaged = store.unmanaged_policies()
+        doc = store.policy_doc(policy) if policy else None
+        keys = []
+        for u in store.users():
+            for k in store.access_keys(u.name):
+                keys.append({"user": u.name, **k})
+    except StoreError as exc:
+        return page(request, "error.html", message=str(exc))
+    per = raw.get("bucketsUsageInfo", {}) or {}
     rows = sorted(
         (
             {
                 "bucket": b,
-                "size": (per_bucket.get(b) or {}).get("size", 0),
-                "objects": (per_bucket.get(b) or {}).get("objectsCount", 0),
+                "size": (per.get(b) or {}).get("size", 0),
+                "objects": (per.get(b) or {}).get("objectsCount", 0),
             }
             for b in buckets
         ),
@@ -663,60 +947,33 @@ def usage(request: Request, bucket: str = ""):
         folders.sort(key=lambda r: -r["size"])
     return page(
         request,
-        "usage.html",
+        "settings.html",
+        nav="settings",
         rows=rows,
         total=sum(r["size"] for r in rows),
         bucket=bucket,
         folders=folders,
-        scanned_at=raw.get("lastUpdate", ""),
-    )
-
-
-# ── advanced: read-only, for explaining things ───────────────────────────
-@app.get("/advanced", response_class=HTMLResponse)
-def advanced(request: Request, policy: str = ""):
-    session = current(request)
-    if session is None:
-        return need_login(request)
-    store = session.store()
-    try:
-        unmanaged = store.unmanaged_policies()
-        doc = store.policy_doc(policy) if policy else None
-        users = store.users()
-        stale = []
-        for u in users:
-            for k in store.access_keys(u.name):
-                stale.append({"user": u.name, **k})
-    except StoreError as exc:
-        return page(request, "error.html", message=str(exc))
-    return page(
-        request,
-        "advanced.html",
         unmanaged=unmanaged,
         policy=policy,
         doc=json.dumps(doc, indent=2, ensure_ascii=False) if doc else "",
-        keys=stale,
+        keys=keys,
     )
 
 
+@app.get("/usage", response_class=HTMLResponse)
+def usage_moved(request: Request):
+    return RedirectResponse(f"{BASE_PATH}/settings", status_code=307)
+
+
+@app.get("/advanced", response_class=HTMLResponse)
+def advanced_moved(request: Request):
+    return RedirectResponse(f"{BASE_PATH}/settings", status_code=307)
+
+
 @app.get("/people/{kind}/{name}/policy", response_class=HTMLResponse)
-def show_policy(request: Request, kind: str, name: str):
-    """The generated document, for when somebody has to see it."""
-    session = current(request)
-    if session is None:
-        return need_login(request)
-    store = session.store()
-    try:
-        subject = store.subject(kind, name)
-        spec = store.access_of(subject)
-        doc = build_policy(spec) if spec.grants else None
-    except (StoreError, PolicyError):
-        doc = None
-    return page(
-        request,
-        "policy.html",
-        subject=subject,
-        doc=json.dumps(doc, indent=2, ensure_ascii=False) if doc else "",
+def policy_moved(request: Request, kind: str, name: str):
+    return RedirectResponse(
+        f"{BASE_PATH}/people/{kind}/{quote(name)}?tab=policy", status_code=307
     )
 
 

@@ -146,10 +146,27 @@ ways, both of which were sitting in this deployment: an unconditioned
 every file name in the bucket; and a resource ARN missing its `*`, so the grant
 covered nothing at all.
 
-`/manage/` is a small app that generates the document instead. Pick a person,
-tick folders as 없음 / 읽기 / 읽기+쓰기, see what will change, save. It reads
-the policies back on every page, so the grid always shows what MinIO is really
-enforcing, and it leaves any policy it did not write alone.
+`/manage/` is a small app that generates the document instead. It has three
+screens:
+
+- **사람과 그룹** — pick a person, tick folders as 없음 / 읽기 / 쓰기, see what
+  will change, save. The policy it wrote is on that person's 정책 원문 tab, to
+  read, never to edit.
+- **파일** — every bucket as a file explorer: browse, upload, download, create
+  a folder, rename, delete, and grant someone access to the folder you are
+  standing in. The bytes do not pass through the app. It hands the browser a
+  presigned URL and the proxy routes it to MinIO, so a 100 GB download costs
+  this process one redirect.
+- **설정** — usage per bucket and per folder, every access key that has been
+  issued, and any policy this tool did not write.
+
+It reads the policies back on every page, so the grid always shows what MinIO
+is really enforcing, and it leaves any policy it did not write alone.
+
+Deleting is the one thing here that cannot be undone — this deployment has
+versioning off — so a delete asks for the name to be typed back, and a folder
+says how many files and how many bytes are about to go before it will accept
+the confirmation.
 
 It is **off by default**. Turn it on with `BIDAS_MANAGE=true` in `.env`, which
 starts the `manage` service and adds the route — HAProxy resolves a backend

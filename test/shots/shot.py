@@ -155,14 +155,37 @@ def main() -> None:
             page.goto(f"{MANAGE}/people/group/{GROUP}", wait_until="networkidle")
             shot("7-group")
 
-            page.goto(f"{MANAGE}/usage?bucket={NEURO}", wait_until="networkidle")
-            shot("8-usage")
+            page.goto(f"{MANAGE}/files", wait_until="networkidle")
+            shot("8-files")
 
-            page.goto(f"{MANAGE}/advanced", wait_until="networkidle")
-            shot("9-advanced")
+            page.goto(f"{MANAGE}/files/{NEURO}", wait_until="networkidle")
+            page.mouse.move(400, 300)
+            shot("9-browse")
 
-            page.goto(f"{MANAGE}/people/user/{DEMO}/policy", wait_until="networkidle")
-            shot("10-policy")
+            page.goto(f"{MANAGE}/files/{NEURO}?prefix=Hippocampus/",
+                      wait_until="networkidle")
+            page.mouse.move(400, 260)
+            shot("10-folder")
+
+            page.click("[data-open=upload]")
+            page.wait_for_selector("#upload[open]", timeout=10000)
+            shot("11-upload", full=False)
+            page.keyboard.press("Escape")
+
+            page.click("[data-delete]")
+            page.wait_for_selector("#deleter[open]", timeout=10000)
+            shot("12-delete", full=False)
+            page.keyboard.press("Escape")
+
+            page.goto(f"{MANAGE}/files/{NEURO}/grant?prefix=Hippocampus/",
+                      wait_until="networkidle")
+            shot("13-grant")
+
+            page.goto(f"{MANAGE}/settings?bucket={NEURO}", wait_until="networkidle")
+            shot("14-settings")
+
+            page.goto(f"{MANAGE}/people/user/{DEMO}?tab=policy", wait_until="networkidle")
+            shot("15-policy")
 
             ctx.close()
         browser.close()

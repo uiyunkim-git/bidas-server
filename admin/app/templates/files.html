@@ -1,0 +1,26 @@
+{% extends "base.html" %}
+{% import "_icons.html" as i %}
+{% set nav = 'files' %}
+{% block title %}파일{% endblock %}
+{% macro human(n) %}{% if n >= 1099511627776 %}{{ '%.1f'|format(n / 1099511627776) }} TiB{% elif n >= 1073741824 %}{{ '%.1f'|format(n / 1073741824) }} GiB{% elif n >= 1048576 %}{{ '%.1f'|format(n / 1048576) }} MiB{% elif n >= 1024 %}{{ '%.0f'|format(n / 1024) }} KiB{% else %}{{ n }} B{% endif %}{% endmacro %}
+{% block heading %}파일 <span class="sub">버킷을 열어 폴더와 파일을 관리합니다</span>{% endblock %}
+{% block body %}
+<div class="card">
+  <table class="rows">
+    <thead><tr><th>버킷</th><th class="right">파일 수</th><th class="right">크기</th></tr></thead>
+    <tbody>
+    {% for r in rows %}
+    <tr>
+      <td class="name-cell">
+        <a href="{{ base }}/files/{{ quote(r.bucket) }}">{{ i.icon('bucket', 'ico') }}{{ r.bucket }}</a>
+      </td>
+      <td class="right muted num">{{ '{:,}'.format(r.objects) }}</td>
+      <td class="right num">{{ human(r.size) }}</td>
+    </tr>
+    {% else %}
+    <tr><td colspan="3"><div class="empty"><strong>버킷이 없습니다</strong></div></td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endblock %}

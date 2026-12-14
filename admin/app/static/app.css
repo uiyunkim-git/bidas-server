@@ -423,6 +423,7 @@ td.name-cell a:hover { text-decoration: underline; }
 .field select[multiple] { height: auto; padding: 5px; }
 .field select[multiple] option { padding: 6px 8px; border-radius: var(--radius-sm); }
 .field input:focus, .field select:focus { outline: none; border-color: var(--read); box-shadow: var(--ring); }
+.hint, .note, .empty, .sub { word-break: keep-all; }
 .hint { font-size: 12px; color: var(--ink-faint); margin-top: 7px; line-height: 1.55; }
 
 /* ══ the permission grid ══════════════════════════════════════════════ */
@@ -589,6 +590,86 @@ td.name-cell a:hover { text-decoration: underline; }
 .bar span { display: block; position: absolute; inset: 0 auto 0 0; background: var(--navy); border-radius: var(--radius-sm); }
 td.bar-cell { width: 32%; }
 
+/* ══ the file explorer ════════════════════════════════════════════════ */
+
+.files-table td { padding-top: 7px; padding-bottom: 7px; }
+.files-table .name-cell a {
+    display: inline-flex;
+    align-items: center;
+    gap: 9px;
+    min-width: 0;
+}
+.files-table .ico { color: var(--ink-faint); }
+.files-table .ico.folder { color: #c8ab6c; }
+.files-table .name-cell a.up { color: var(--ink-soft); font-weight: 500; }
+.nowrap { white-space: nowrap; }
+
+/* the name column takes all the slack, so size, date and the row's buttons
+   stay together at the right edge instead of drifting into the middle */
+.files-table th:first-child, .files-table td:first-child { width: 100%; }
+.files-table th:not(:first-child), .files-table td:not(:first-child) {
+    white-space: nowrap;
+}
+
+.tally {
+    margin: 12px 0 0;
+    font-size: 13px;
+    color: var(--ink-soft);
+}
+.tally b { color: var(--danger); font-variant-numeric: tabular-nums; }
+
+/* row actions stay out of the way until the row is pointed at, so a long
+   listing reads as names rather than as a wall of buttons */
+.files-table .btn.ghost { opacity: 0; transition: opacity .12s; }
+.files-table tr:hover .btn.ghost,
+.files-table .btn.ghost:focus-visible { opacity: 1; }
+@media (hover: none) { .files-table .btn.ghost { opacity: 1; } }
+.btn.ghost.danger { color: var(--danger); }
+.btn.ghost.danger:hover { background: var(--danger-pale); border-color: var(--danger-line); }
+
+.drop {
+    border: 2px dashed var(--line);
+    border-radius: var(--radius);
+    background: #f7f8f9;
+    padding: 26px 18px;
+    text-align: center;
+    transition: border-color .12s, background .12s;
+}
+.drop.over { border-color: var(--read); background: var(--read-pale); }
+.drop label { display: block; cursor: pointer; font-size: 13.5px; }
+.drop label b { color: var(--navy-deep); }
+.drop .hint, .note, .empty, .sub { word-break: keep-all; }
+.hint { margin-top: 7px; }
+
+.uploads { margin-top: 14px; display: flex; flex-direction: column; gap: 8px; }
+.uploads li {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    gap: 4px 12px;
+    font-size: 12.5px;
+}
+.uploads .nm { font-family: var(--mono); word-break: break-all; }
+.uploads .st { color: var(--ink-faint); white-space: nowrap; }
+.uploads .st.done { color: var(--ok); font-weight: 600; }
+.uploads .st.fail { color: var(--danger); font-weight: 600; }
+.uploads .track {
+    grid-column: 1 / -1;
+    height: 4px;
+    border-radius: 2px;
+    background: var(--line-soft);
+    overflow: hidden;
+}
+.uploads .track span { display: block; height: 100%; width: 0; background: var(--navy); transition: width .2s; }
+.uploads li.done .track span { background: var(--ok); }
+.uploads li.fail .track span { background: var(--danger); }
+
+/* the grant form's control spans the field rather than hugging its words */
+.seg.wide { display: flex; width: 100%; }
+.seg.wide label { flex: 1 1 0; min-width: 0; }
+
+dialog form { display: contents; }
+dialog .field { max-width: none; }
+
 /* ── dialog ──────────────────────────────────────────────────────────── */
 
 dialog {
@@ -736,6 +817,9 @@ tr.loading td { padding: 10px 18px; font-size: 12.5px; color: var(--ink-faint); 
 }
 
 @media (max-width: 620px) {
+    /* the mark alone is enough branding here; the words were pushing the
+       sign-out button off the edge of the bar */
+    .brand .name { display: none; }
     .topbar h1 { font-size: 17px; }
     .topbar { flex-wrap: wrap; }
     .wrap { padding: 14px 12px 112px; }
@@ -756,6 +840,19 @@ tr.loading td { padding: 10px 18px; font-size: 12.5px; color: var(--ink-faint); 
     .save-bar .btn { flex: 1 1 auto; padding: 0 12px; }
     .tabs { overflow-x: auto; }
     .reach-group { padding: 13px; }
+
+    /* On a phone the row's own buttons matter more than the timestamp --
+       dropping the date is what keeps rename and delete on screen. */
+    .files-table th:nth-child(3), .files-table td:nth-child(3) { display: none; }
+    /* there is no hover on a phone, and the (hover: none) query is not
+       reliable on tablets in desktop mode -- below this width the row's
+       buttons are simply always there */
+    .files-table .btn.ghost { opacity: 1; }
+    .files-table th, .files-table td { padding-left: 9px; padding-right: 9px; }
+    .files-table .btn.small { padding: 0 6px; }
+    .files-table .name-cell a { gap: 7px; }
+    .topbar .acts { width: 100%; }
+    .topbar .acts .btn { flex: 1 1 auto; justify-content: center; }
 }
 
 @media (prefers-reduced-motion: reduce) {

@@ -38,7 +38,7 @@ there is no database, and nothing to drift.
 | 읽기 on a folder | `ListBucket` conditioned on `s3:prefix`, `GetObject` on `bucket/folder/*` |
 | 읽기+쓰기 on a folder | the above plus `PutObject`, `DeleteObject`, `AbortMultipartUpload`, `ListMultipartUploadParts` |
 | 읽기 on a bucket | unconditioned `ListBucket`, `GetObject` on `bucket/*` |
-| 폴더 이름 공개 (advanced) | unconditioned `ListBucket` with the object grants left alone |
+| 폴더 이름 공개 (고급 토글) | unconditioned `ListBucket` with the object grants left alone |
 
 Bucket visibility is scoped to the buckets a person has a grant in, so
 `mc ls bidas` never names a bucket they cannot touch.
@@ -102,3 +102,27 @@ file. Behind the proxy it inherits the same network restriction as `/admin/`
 
 Access keys are issued with `targetUser` set, so a key carries the researcher's
 own folder grants — not the rights of whoever pressed the button.
+
+## The file explorer
+
+`/files` lists every bucket; `/files/{bucket}?prefix=` is one delimited level
+of one bucket. Listing, renaming and deleting are metadata calls and happen
+here. Reads and writes do not: the app signs a presigned URL and hands the
+browser a **relative** path.
+
+That works because the proxy routes any request carrying `X-Amz-Signature`
+to MinIO, whatever the path — so a presigned URL is same-origin with this
+page. No CORS, no second hostname, and the bytes never enter this process.
+
+Two details that are easy to get wrong:
+
+- SigV4 covers the `Host` header, so the URL has to be signed for the name in
+  the browser's address bar, not the one this process reaches MinIO by. The
+  signer is built per incoming `Host` (`_browser_host`).
+- SigV4 does **not** cover the scheme, which is why handing the browser a path
+  and letting it supply `https` is safe — and avoids guessing whether the
+  outer proxy terminated TLS.
+- `presigned_get_object` asks the server for the bucket's region unless it is
+  told one. Over the signing host that is a socket this process may not be
+  able to open, so the region is resolved once over the working connection
+  and cached.

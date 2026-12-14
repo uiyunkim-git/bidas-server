@@ -18,31 +18,14 @@
     </div>
 
     {% if session %}
-    <div class="group">
-      <div class="group-label">권한</div>
-      <nav>
-        <a href="{{ base }}/people" {% if nav == 'people' %}aria-current="page"{% endif %}>
-          {{ i.icon('people') }}사람과 그룹</a>
-        <a href="{{ base }}/usage" {% if nav == 'usage' %}aria-current="page"{% endif %}>
-          {{ i.icon('chart') }}사용량</a>
-        <a href="{{ base }}/advanced" {% if nav == 'advanced' %}aria-current="page"{% endif %}>
-          {{ i.icon('sliders') }}고급</a>
-      </nav>
-    </div>
-
-    {% if console %}
-    {#  The console is the other half of the same job. Linking into it here is
-        what makes this screen read as a section of it rather than a separate
-        tool that happens to share a login.  #}
-    <div class="group">
-      <div class="group-label">오브젝트 저장소</div>
-      <nav>
-        <a href="{{ console }}/browser">{{ i.icon('bucket') }}파일 탐색{{ i.icon('external', 'ext') }}</a>
-        <a href="{{ console }}/buckets">{{ i.icon('folder') }}버킷{{ i.icon('external', 'ext') }}</a>
-        <a href="{{ console }}/access/policies">{{ i.icon('shield') }}정책{{ i.icon('external', 'ext') }}</a>
-      </nav>
-    </div>
-    {% endif %}
+    <nav>
+      <a href="{{ base }}/people" {% if nav == 'people' %}aria-current="page"{% endif %}>
+        {{ i.icon('people') }}사람과 그룹</a>
+      <a href="{{ base }}/files" {% if nav == 'files' %}aria-current="page"{% endif %}>
+        {{ i.icon('folder') }}파일</a>
+      <a href="{{ base }}/settings" {% if nav == 'settings' %}aria-current="page"{% endif %}>
+        {{ i.icon('sliders') }}설정</a>
+    </nav>
 
     <footer>
       <div class="who"><b>{{ session.access_key }}</b>{{ session.endpoint }}</div>
