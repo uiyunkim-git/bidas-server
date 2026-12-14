@@ -9,6 +9,7 @@ under 'advanced' for when something has to be explained.
 from __future__ import annotations
 
 import base64
+import html
 import json
 import os
 from dataclasses import dataclass, field
@@ -493,10 +494,17 @@ def tree_rows(request: Request, kind: str, name: str, bucket: str, prefix: str =
             for f in store.folders(bucket, prefix)
         ]
     except StoreError as exc:
-        return HTMLResponse(f"<tr><td colspan='2' class='bad'>{exc}</td></tr>", 200)
-    if not kids:
         return HTMLResponse(
-            f"<tr class='empty'><td colspan='2' style='padding-left:{(prefix.count('/')+1)*18+12}px'>"
+            f"<tr><td colspan='2' class='bad'>{html.escape(str(exc))}</td></tr>", 200)
+    if not kids:
+        #  A row the script can find again. Without data-depth and data-path
+        #  it is not recognised as a child of the row above, so collapsing
+        #  leaves it behind and the next open stacks another one on top.
+        depth = prefix.count("/") + 1
+        path = html.escape(f"{bucket}/{prefix}", quote=True)
+        return HTMLResponse(
+            f'<tr class="note-row" data-depth="{depth}" data-path="{path}">'
+            f'<td colspan="2" style="padding-left:{depth * 18 + 12}px">'
             "하위 폴더가 없습니다</td></tr>"
         )
     return page(request, "_rows.html", nodes=kids, subject_kind=kind, subject_name=name)
@@ -679,8 +687,14 @@ def files_root(request: Request):
         }
         for b in buckets
     ]
-    rows.sort(key=lambda r: -r["size"])
-    return page(request, "files.html", rows=rows, nav="files")
+    sort = request.query_params.get("sort", "size")
+    down = request.query_params.get("dir", "desc") == "desc"
+    keys = {"name": lambda r: r["bucket"].lower(),
+            "size": lambda r: r["size"],
+            "files": lambda r: r["objects"]}
+    rows.sort(key=keys.get(sort, keys["size"]), reverse=down)
+    return page(request, "files.html", rows=rows, nav="files",
+                sort=sort, dir="desc" if down else "asc")
 
 
 # ── buckets ──────────────────────────────────────────────────────────────

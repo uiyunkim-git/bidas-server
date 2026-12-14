@@ -8,20 +8,36 @@
   <button class="btn primary" type="button" data-open="newbucket">{{ i.icon('bucket-plus') }}새 버킷</button>
 {% endblock %}
 {% block body %}
-{% set biggest = (rows | map(attribute='size') | max) if rows else 1 %}
+{% macro sorter(col, label, cls='') %}
+  {% set now = (sort == col) %}
+  {% set nxt = 'asc' if (now and dir == 'desc') else 'desc' %}
+  <th class="sortable {{ cls }}" {% if now %}aria-sort="{{ 'descending' if dir == 'desc' else 'ascending' }}"{% endif %}>
+    <a href="{{ base }}/files?sort={{ col }}&amp;dir={{ nxt }}">{{ label }}{% if now %}{{ i.icon('sort', 'dir ' + dir) }}{% endif %}</a>
+  </th>
+{% endmacro %}
 
 {% if rows %}
-<div class="bucket-grid">
-  {% for r in rows %}
-  <a class="bucket-card" href="{{ base }}/files/{{ quote(r.bucket) }}">
-    <div class="top">{{ i.icon('bucket') }}<span class="nm">{{ r.bucket }}</span></div>
-    <div class="meter"><span style="width:{{ (100 * r.size / biggest) if biggest else 0 }}%"></span></div>
-    <div class="stat">
-      <span><b>{{ human(r.size) }}</b></span>
-      <span>파일 <b>{{ '{:,}'.format(r.objects) }}</b>개</span>
-    </div>
-  </a>
-  {% endfor %}
+<div class="card">
+  <table class="rows files-table bucket-table">
+    <thead><tr>
+      {{ sorter('name', '이름', 'col-grow') }}
+      {{ sorter('size', '크기', 'right') }}
+      {{ sorter('files', '파일', 'right') }}
+      <th class="go"><span class="vh">열기</span></th>
+    </tr></thead>
+    <tbody>
+      {% for r in rows %}
+      <tr>
+        <td class="name-cell">
+          <a class="nm" href="{{ base }}/files/{{ quote(r.bucket) }}">{{ i.icon('bucket') }}<span>{{ r.bucket }}</span></a>
+        </td>
+        <td class="num">{{ human(r.size) }}</td>
+        <td class="num muted">{{ '{:,}'.format(r.objects) }}</td>
+        <td class="go">{{ i.icon('chevron') }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
 </div>
 {% else %}
 <div class="card"><div class="empty">

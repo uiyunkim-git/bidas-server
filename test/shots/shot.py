@@ -94,6 +94,10 @@ def main() -> None:
         browser = pw.chromium.launch()
 
         for tag, size, mobile in (
+            # 1280 hid a real fault for a while: at 1920 a row's name and its
+            # buttons ended up at opposite edges of the screen. Wide is not
+            # the same as roomy, so it gets its own pass.
+            ("wide", {"width": 1920, "height": 1080}, False),
             ("desktop", {"width": 1280, "height": 900}, False),
             ("phone", {"width": 390, "height": 844}, True),
         ):
@@ -160,12 +164,19 @@ def main() -> None:
 
             page.click("[data-open=newbucket]")
             page.wait_for_selector("#newbucket[open]", timeout=10000)
+            page.wait_for_timeout(350)
             shot("8b-newbucket", full=False)
             page.keyboard.press("Escape")
 
             page.goto(f"{MANAGE}/files/{NEURO}", wait_until="networkidle")
             page.mouse.move(400, 300)
             shot("9-browse")
+
+            page.click("[data-open=bucketcfg]")
+            page.wait_for_selector("#bucketcfg[open]", timeout=10000)
+            page.wait_for_timeout(350)
+            shot("9b-bucketcfg", full=False)
+            page.keyboard.press("Escape")
 
             page.goto(f"{MANAGE}/files/{NEURO}?prefix=Hippocampus/",
                       wait_until="networkidle")
@@ -174,11 +185,13 @@ def main() -> None:
 
             page.click("[data-open=upload]")
             page.wait_for_selector("#upload[open]", timeout=10000)
+            page.wait_for_timeout(350)
             shot("11-upload", full=False)
             page.keyboard.press("Escape")
 
             page.click("[data-delete]")
             page.wait_for_selector("#deleter[open]", timeout=10000)
+            page.wait_for_timeout(350)
             shot("12-delete", full=False)
             page.keyboard.press("Escape")
 
@@ -209,12 +222,14 @@ def main() -> None:
 
             page.click("[data-preview-key] >> nth=0")
             page.wait_for_selector("#previewer[open]", timeout=10000)
+            page.wait_for_timeout(350)
             page.wait_for_timeout(1200)
             shot("18-preview", full=False)
             page.keyboard.press("Escape")
 
             page.click("[data-share-key] >> nth=0")
             page.wait_for_selector("#sharer[open]", timeout=10000)
+            page.wait_for_timeout(350)
             page.wait_for_timeout(900)
             shot("19-share", full=False)
             page.keyboard.press("Escape")

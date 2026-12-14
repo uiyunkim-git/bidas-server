@@ -283,7 +283,7 @@ def main() -> int:
             "파일 찾기": f"{BASE}/files/neuropathology-consortium/search?q=sample",
             "새로 만들기": f"{BASE}/people/new?kind=user",
         }
-        widths = [1440, 1280, 900, 620, 390]
+        widths = [1920, 1440, 1280, 900, 620, 390]
 
         head("가로 넘침 — 어느 폭에서도 옆으로 밀리지 않는다")
         for name, url in pages.items():
@@ -302,7 +302,64 @@ def main() -> int:
                     }""")
                     spills.append(f"{w}px +{over} ({culprit})")
             ok(f"{name}") if not spills else bad(f"{name}", "; ".join(spills))
+        head("넓은 화면 — 한 줄의 양 끝이 화면 양 끝으로 벌어지지 않는다")
+        # Rows whose name sat at x=70 and whose buttons sat at x=1940 were
+        # unreadable as rows. The content column is capped; measure it.
+        page.set_viewport_size({"width": 1920, "height": 1080})
+        for name, url in pages.items():
+            page.goto(url, wait_until="networkidle")
+            w = page.evaluate("""() => {
+                const el = document.querySelector('.wrap');
+                if (!el) return null;
+                const cs = getComputedStyle(el);
+                return el.clientWidth
+                     - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
+            }""")
+            if w is None:
+                bad(f"{name}", ".wrap 를 찾지 못했습니다")
+            elif w > 1260:
+                bad(f"{name}", f"본문 폭 {w:.0f}px — 1240px 를 넘습니다")
+            else:
+                ok(f"{name}  본문 {w:.0f}px")
         page.set_viewport_size({"width": 1280, "height": 900})
+
+        head("폴더 트리 — 비어 있는 폴더를 여닫아도 줄이 쌓이지 않는다")
+        # The "no subfolders" row used to be invisible to the collapse code,
+        # so every open left another copy behind.
+        page.set_viewport_size({"width": 1280, "height": 900})
+        page.goto(f"{subject}?tab=access", wait_until="networkidle")
+        leaf = None
+        for _ in range(6):
+            twisties = page.locator('tr:not(.note-row) .twisty[aria-expanded="false"]')
+            if twisties.count() == 0:
+                break
+            #  A locator re-resolves on every use, and the twisty we just
+            #  clicked no longer matches the selector, so the next click
+            #  would land on a different row. Freeze the element.
+            t = twisties.first.element_handle()
+            t.click()
+            page.wait_for_timeout(500)
+            if page.locator("tr.note-row").count() > 0:
+                leaf = t
+                break
+        if leaf is None:
+            bad("빈 폴더 찾기", "하위 폴더 없는 폴더를 찾지 못했습니다")
+        else:
+            first = page.locator("tr.note-row").count()
+            leaf.click(); page.wait_for_timeout(400)
+            closed = page.locator("tr.note-row").count()
+            leaf.click(); page.wait_for_timeout(600)
+            again = page.locator("tr.note-row").count()
+            if first == 1 and closed == 0 and again == 1:
+                ok("열기 1줄 · 접기 0줄 · 다시 열기 1줄")
+            else:
+                bad("여닫기", f"열기 {first}줄, 접기 {closed}줄, 다시 열기 {again}줄")
+            box = page.locator("tr.note-row td").first.bounding_box()
+            wrap = page.locator(".wrap").first.bounding_box()
+            if box and wrap and box["x"] < wrap["x"] + wrap["width"] / 2:
+                ok("안내 문구가 폴더 쪽에 붙어 있다")
+            else:
+                bad("안내 문구 위치", "표 오른쪽 끝에 떨어져 있습니다")
 
         head("모든 조작 요소에 이름이 있다")
         for name, url in pages.items():

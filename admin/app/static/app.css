@@ -75,6 +75,11 @@
             "Liberation Mono", monospace;
 
     --side-w: 256px;
+    /* A table row whose name sits at the left edge and whose buttons sit at
+       the right edge of a 2000px screen is two separate things, not a row.
+       Content stops here and centres; the topbar uses the same column so
+       the heading and its buttons line up with what is underneath. */
+    --content-max: 1240px;
     --top-h:  64px;
     --row-h:  44px;
 }
@@ -290,7 +295,7 @@ a:hover { color: var(--accent); }
     display: flex;
     align-items: center;
     gap: 16px;
-    padding: 12px 28px;
+    padding: 12px max(28px, calc((100% - var(--content-max)) / 2));
     position: sticky;
     top: 0;
     z-index: 20;
@@ -320,7 +325,10 @@ a:hover { color: var(--accent); }
 .crumb a:hover { color: var(--read); text-decoration: underline; }
 .crumb svg { width: 11px; height: 11px; opacity: .6; }
 
-.wrap { padding: 22px 28px 92px; flex: 1 1 auto; }
+.wrap {
+    padding: 22px max(28px, calc((100% - var(--content-max)) / 2)) 92px;
+    flex: 1 1 auto;
+}
 
 h2 { font-size: 16px; font-weight: 650; color: var(--ink); margin: 22px 0 10px; letter-spacing: -.015em; }
 .lede { color: var(--ink-soft); font-size: 13.5px; }
@@ -705,9 +713,6 @@ input.plain {
 
 /* ── usage bars ──────────────────────────────────────────────────────── */
 
-.bar { display: block; position: relative; height: 7px; border-radius: var(--radius-sm); background: var(--line-soft); overflow: hidden; min-width: 60px; }
-.bar span { display: block; position: absolute; inset: 0 auto 0 0; background: var(--navy); border-radius: var(--radius-sm); }
-td.bar-cell { width: 32%; }
 
 /* ══ the file explorer ════════════════════════════════════════════════ */
 
@@ -1217,54 +1222,6 @@ input[type=checkbox].box:focus-visible { outline: none; box-shadow: var(--ring);
 
 /* ══ bucket cards ═════════════════════════════════════════════════════ */
 
-.bucket-grid {
-    display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
-    gap: 14px;
-}
-.bucket-card {
-    display: flex;
-    flex-direction: column;
-    gap: 10px;
-    padding: 17px 18px;
-    border: 1px solid var(--line);
-    border-radius: var(--radius);
-    background: var(--surface);
-    box-shadow: var(--shadow);
-    text-decoration: none;
-    color: inherit;
-    transition: border-color .12s, box-shadow .12s, transform .12s;
-}
-.bucket-card:hover {
-    border-color: var(--accent-line);
-    box-shadow: var(--shadow-md);
-    transform: translateY(-1px);
-}
-.bucket-card:focus-visible { outline: none; box-shadow: var(--ring); }
-.bucket-card .top { display: flex; align-items: center; gap: 9px; min-width: 0; }
-.bucket-card .top svg { color: var(--accent); flex: none; }
-.bucket-card .nm {
-    font-weight: 650; font-size: 14.5px; color: var(--ink);
-    overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-}
-.bucket-card .stat {
-    display: flex; gap: 14px; font-size: 12.5px; color: var(--ink-faint);
-    font-variant-numeric: tabular-nums;
-}
-.bucket-card .stat b { color: var(--ink-soft); font-weight: 600; }
-.bucket-card .meter {
-    height: 5px; border-radius: 3px; background: var(--line-soft); overflow: hidden;
-}
-.bucket-card .meter span { display: block; height: 100%; background: var(--accent); }
-
-@media (max-width: 620px) {
-    .toasts { right: 12px; left: 12px; bottom: 12px; max-width: none; }
-    .toolbar { padding: 10px 13px; }
-    .picked-bar { padding: 10px 13px; }
-    .bucket-grid { grid-template-columns: 1fr; }
-}
-
-/* ── switch rows: a checkbox with its explanation beside it ──────────── */
 .switchbox {
     display: flex;
     gap: 11px;
@@ -1309,3 +1266,58 @@ input[type=checkbox].box:focus-visible { outline: none; box-shadow: var(--ring);
 /* a nav item that leaves this app */
 .side nav a.out { margin-top: 10px; color: #9bb0c8; }
 .side nav a.out .ext { margin-left: auto; width: 12px; height: 12px; opacity: .55; }
+
+/* ── bucket list ───────────────────────────────────────────────── */
+.bucket-table td { height: 48px; }
+.bucket-table td.name-cell a.nm {
+  display: flex; align-items: center; gap: 10px;
+  font-weight: 600; font-size: 14px; color: var(--ink); text-decoration: none;
+}
+.bucket-table td.name-cell a.nm svg { color: var(--accent); flex: 0 0 auto; }
+.bucket-table td.name-cell a.nm span {
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.bucket-table tbody tr:hover td.name-cell a.nm { color: var(--accent); }
+.bucket-table td.num { font-variant-numeric: tabular-nums; text-align: right; }
+/* The whole row is the link; the chevron says so without a button that
+   only appears on hover. */
+.bucket-table .go { width: 44px; text-align: right; }
+.bucket-table td.go svg { width: 15px; height: 15px; color: var(--ink-ghost); }
+.bucket-table tbody tr:hover td.go svg { color: var(--accent); }
+
+/* ── danger zone ───────────────────────────────────────────────── */
+/* Set apart because the action cannot be undone, not because the form
+   needed a divider: it carries its own heading and its own button. */
+.danger-zone {
+  margin-top: 24px; border: 1px solid var(--danger-line);
+  border-radius: var(--radius-sm); background: var(--danger-pale);
+}
+.danger-zone h3 {
+  display: flex; align-items: center; gap: 7px;
+  margin: 0; padding: 10px 14px; font-size: 12px; font-weight: 700;
+  letter-spacing: .02em; color: var(--danger);
+  border-bottom: 1px solid var(--danger-line);
+}
+.danger-zone h3 svg { width: 14px; height: 14px; }
+.danger-zone .row {
+  display: flex; align-items: center; gap: 16px; padding: 14px;
+}
+.danger-zone .row > div { flex: 1 1 auto; min-width: 0; }
+.danger-zone b { display: block; font-size: 13.5px; color: var(--ink); }
+.danger-zone small {
+  display: block; margin-top: 3px; font-size: 12.5px; line-height: 1.5;
+  color: var(--ink-soft); word-break: keep-all;
+}
+.danger-zone .btn { flex: 0 0 auto; }
+
+/* A tree row that says something instead of being a folder. It keeps the
+   indent of the children it stands in for, so it reads as belonging to the
+   row above rather than floating at the edge of the table. */
+tr.note-row td {
+    padding: 9px 18px;
+    font-size: 12.5px;
+    font-style: italic;
+    color: var(--ink-ghost);
+    background: var(--surface-alt);
+}
+tr.note-row:hover td { background: var(--surface-alt); }

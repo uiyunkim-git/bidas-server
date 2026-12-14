@@ -154,8 +154,8 @@
         <input type="checkbox" class="box" name="versioning" value="1"
                {% if settings.versioning %}checked{% endif %}>
         <span><b>버전 관리</b>
-          <small>켜면 덮어쓰거나 지운 파일을 되살릴 수 있습니다. 지운 것도 공간을 계속 차지하고,
-            이 화면의 ‘지우기’는 그래도 최신본을 치웁니다.</small></span>
+          <small>덮어쓴 파일의 이전 내용과 지운 파일을 보관해 되살릴 수 있게 합니다.
+            보관된 것도 용량에 포함됩니다.</small></span>
       </label>
 
       <div class="field row" style="margin-top:16px">
@@ -167,11 +167,16 @@
         </select>
       </div>
 
-      <hr style="margin:20px 0;border:0;border-top:1px solid var(--line-soft)">
-      <div class="note danger"><b>버킷 지우기</b>는 아래 따로 있습니다 — 설정 저장과 섞이지 않게 했습니다.</div>
-      <div class="btn-row" style="margin-top:10px">
-        <button class="btn danger" type="button" data-open="bucketdel">{{ i.icon('trash') }}이 버킷 지우기</button>
-      </div>
+      <section class="danger-zone">
+        <h3>{{ i.icon('alert') }}되돌릴 수 없는 작업</h3>
+        <div class="row">
+          <div>
+            <b>이 버킷 지우기</b>
+            <small>버킷과 그 안의 모든 파일이 사라집니다. 권한 설정도 함께 사라집니다.</small>
+          </div>
+          <button class="btn solid-danger" type="button" data-open="bucketdel">{{ i.icon('trash') }}지우기</button>
+        </div>
+      </section>
     </div>
     <div class="dlg-foot">
       <button class="btn ghost" type="button" data-close>취소</button>

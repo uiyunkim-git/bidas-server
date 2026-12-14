@@ -18,7 +18,9 @@
 
     function rowsUnder(tr) {
         var depth = +tr.dataset.depth, path = tr.dataset.path, out = [], n = tr.nextElementSibling;
-        while (n && (+n.dataset.depth > depth || n.classList.contains("loading"))) {
+        while (n && (+n.dataset.depth > depth
+                     || n.classList.contains("loading")
+                     || n.classList.contains("note-row"))) {
             if (n.dataset.path && n.dataset.path.indexOf(path) !== 0) break;
             out.push(n);
             n = n.nextElementSibling;
@@ -66,7 +68,11 @@
                 t.innerHTML = html.trim();
                 wait.remove();
                 if (!t.firstElementChild) {
-                    tr.after(placeholder("하위 폴더가 없습니다"));
+                    var note = placeholder("하위 폴더가 없습니다");
+                    note.className = "note-row";
+                    note.dataset.depth = (+tr.dataset.depth || 0) + 1;
+                    note.dataset.path = tr.dataset.path;
+                    tr.after(note);
                 } else {
                     var frag = document.createDocumentFragment();
                     while (t.firstChild) frag.appendChild(t.firstChild);
