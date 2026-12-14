@@ -537,6 +537,18 @@ def main() -> int:
             failures.append(f"잠근 계정 / {client.name}: {desc}")
     mgr.set_status(member, True)
 
+    print(f"\n일반 사용자 계정으로는 접근 관리자에 로그인되지 않는다  "
+          f"{GREY}— 아니면 아무나 스스로에게 권한을 줄 수 있다{OFF}")
+    for who in (user, member):
+        checks += 1
+        resp = requests.post(f"{MANAGE}/login", allow_redirects=False,
+                             data={"access_key": who, "secret_key": PW}, timeout=30)
+        if "bidas_admin" in resp.cookies:
+            failures.append(f"접근 관리자 로그인: 일반 사용자 {who} 가 들어가졌다")
+            print(f"  {RED}✗{OFF} {who:18} 세션이 발급됐다")
+        else:
+            print(f"  {GREEN}✓{OFF} {who:18} 거부됨")
+
     print(f"\nrclone은 no_check_bucket 없이는 업로드하지 못한다  "
           f"{GREY}— /upload.html 이 그렇게 안내하고 있다{OFF}")
     mgr.set_grants("user", user, {(NEURO, "Hippocampus/"): "write"})

@@ -13,9 +13,11 @@ MINIO_ROOT_PASSWORD=$PW
 MINIO_REGION=us-east-1
 BIDAS_HTTP_PORT=14550
 BIDAS_S3_PORT=14551
-BIDAS_MANAGE_PATH=/manage
+BIDAS_MANAGE_PATH=/manage-test
 S3_PUBLIC_ENDPOINT=http://localhost:14551
 ADMIN_SITE_NAME="BIDAS (테스트)"
+# KAIST, plus the test network itself so the harness can reach the app.
+BIDAS_ADMIN_ALLOW="143.248.0.0/16 172.16.0.0/12"
 # Where this checkout is as the Docker daemon sees it. Same as the repo when
 # the daemon is local; different when it is not (see docker-compose.test.yml).
 BIDAS_HOST_ROOT=${BIDAS_HOST_ROOT:-$(cd .. && pwd)}

@@ -82,10 +82,10 @@ services:
     environment:
       BIDAS_PUBLIC_BUCKETS: ""
       BIDAS_ADMIN_PATH: /admin/
-      # Wide open: this stack only listens on loopback, and the point of the
-      # test is the application, not the network restriction (which has its
-      # own check in test/run-tests.sh).
-      BIDAS_ADMIN_ALLOW: 0.0.0.0/0
+      # Same restriction as production by default, plus the private range this
+      # stack's own containers sit in so the test harness can reach the app.
+      # test/check-network-allow.sh proves the rule with its own strict proxy.
+      BIDAS_ADMIN_ALLOW: ${BIDAS_ADMIN_ALLOW:-143.248.0.0/16 172.16.0.0/12}
       BIDAS_MANAGE: "true"
       BIDAS_MANAGE_PATH: ${BIDAS_MANAGE_PATH:-/manage}
     ports:
