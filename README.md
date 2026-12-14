@@ -33,7 +33,7 @@ On a fresh machine:
 git clone https://github.com/uiyunkim-git/bidas-server.git && cd bidas-server
 
 ./scripts/update-web.sh          # fetches the website into ./web (required)
-./scripts/install-mc.sh          # the MinIO client, as ./scripts/mc (recommended)
+./scripts/install-mc.sh          # the MinIO client, as ./scripts/mc (admin commands)
 
 cp .env.example .env
 $EDITOR .env                     # set MINIO_ROOT_PASSWORD and PUBLIC_URL
@@ -83,9 +83,9 @@ serves other things and turns out not to cope, two optional settings in
 | `BIDAS_LIMIT_UPLOAD_RATE` | upload bytes/s, per stream |
 
 These are HAProxy `bwlim` filters and apply **per stream**, so a client with
-four connections gets four times the number; `mc mirror` opens many. Unlike a
-connection cap they only slow traffic down — nothing is refused, which matters
-because a rejected multipart PUT fails the whole file.
+four connections gets four times the number; `rclone copy --transfers 16`
+opens sixteen. Unlike a connection cap they only slow traffic down — nothing is
+refused, which matters because a rejected multipart PUT fails the whole file.
 
 Measured on this deployment: ~900 MB/s unthrottled over loopback, 62 MB/s
 against a `60m` setting.
@@ -270,9 +270,10 @@ routes on that one bit and forwards the URI **unchanged**:
 | `/minio/…` without a signature | MinIO console (`minio:9001`) |
 | anything else | the website |
 
-That gives `mc alias set bidas https://bidas.kaist.ac.kr` a fully working
-endpoint — `ls`, `cp`, `mirror`, `mb`, and `mc admin` (which lives under
-`/minio/admin/`, and is signed, so it lands on the API rather than the console).
+That gives `rclone config create bidas s3 ... endpoint https://bidas.kaist.ac.kr`
+a fully working endpoint — `lsd`, `ls`, `copy`, `check`, `link` — and the same
+address serves `mc admin` (which lives under `/minio/admin/`, and is signed, so
+it lands on the API rather than the console).
 
 The one thing this cannot serve is an **unsigned** object request, i.e. a bucket
 you deliberately opened to the world. Name such a bucket in
@@ -399,25 +400,25 @@ Push it when you want it:
 or set `BIDAS_SEED_ON_START=true` and `docker compose up -d` to mirror every
 `seed/<bucket>/` on each start.
 
-### Large files: `mc` directly
+### Large files: rclone directly
 
-Don't route hundreds of gigabytes through `./seed` — copy straight in:
-
-```bash
-./scripts/mc.sh mirror /seed/staging bidas/neuropathology-consortium/assay/region/
-```
-
-or from a workstation, after `mc alias set bidas https://bidas.kaist.ac.kr ADMIN_USER ADMIN_PASSWORD`:
+Don't route hundreds of gigabytes through `./seed` — copy straight in from a
+workstation, once the repository is registered (see *Using MinIO* below):
 
 ```bash
-mc mirror --overwrite /local/path/to/data/ bidas/neuropathology-consortium/assay/region/
+rclone copy /local/path/to/data bidas:neuropathology-consortium/assay/region -P --transfers 16
+rclone check /local/path/to/data bidas:neuropathology-consortium/assay/region --one-way
 ```
+
+On the NAS itself, where rclone may not be installed, `./scripts/mc.sh mirror
+/seed/staging bidas/neuropathology-consortium/assay/region/` does the same job
+with the client that comes out of the MinIO image.
 
 You can also drag files straight into a bucket in the MinIO console, which is
 fine for a handful of modest files but not for a cohort.
 
-`mc mirror` is restartable — re-run it after an interrupted transfer and only
-what is missing gets sent.
+`rclone copy` is restartable — re-run it after an interrupted transfer and only
+what is missing gets sent. `rclone check` is how you prove it arrived.
 
 ---
 
@@ -435,43 +436,47 @@ different accounts and different tools:
 
 | Page | Audience |
 | --- | --- |
-| `/manual.html` — *How to Download* | researchers fetching data; console, `mc`, AWS CLI, boto3, presigned links |
-| `/upload.html` — *How to Upload* | contributors depositing data; uses the administrator account for now, `mc mirror`, layout conventions, overwrite/delete warnings, scoped pipeline access keys |
+| `/manual.html` — *How to Download* | researchers fetching data; console, `rclone`, AWS CLI, boto3, presigned links |
+| `/upload.html` — *How to Upload* | contributors depositing data; `rclone copy` and `rclone check`, layout conventions, overwrite/delete warnings, scoped pipeline access keys |
 
-Both pages fill their endpoint, region, bucket and account names from
-`overlay/minio.json` at load time, so they cannot drift from the running stack.
+Both pages list the buckets, and point at the console, from
+`overlay/minio.json` at load time, so neither can name a bucket that is not
+there. The endpoint is written into the pages themselves.
 
 From the command line:
 
-> **Three traps, all of which look like "`mc` is broken":**
+**rclone is the client BIDAS documents**, on every screen and every page:
+it is in every distribution's package manager and on conda-forge, it needs no
+privileges to install, and MinIO's own `mc` is no longer downloadable from
+`dl.min.io` (410 Gone, checked 2026-12-14).
+
+> **Two traps:**
 >
-> - **`mc` is also a file manager.** `apt install mc` gives you GNU Midnight
->   Commander, not the MinIO client — a blue two-panel browser instead of your
->   command. `mc --version` must say `mc version RELEASE.…`. Install from
->   `dl.min.io` into `/usr/local/bin`, or use MinIO's `.deb`/`.rpm`, whose
->   binary is named **`mcli`**. Per-OS steps: [`/manual.html`](https://bidas.kaist.ac.kr/manual.html#mc).
-> - **That download needs `curl -L`.** `dl.min.io` answers with a `302` to
->   GitHub, so `curl -O https://dl.min.io/…/mc` writes the 141-byte redirect
->   page and names it `mc`. Running it fails with
->   `mc: line 1: a: No such file or directory` — the shell reading `<a href=…>`.
->   Use `curl -fsSLO`, or `./scripts/install-mc.sh`, which does and then verifies
->   what it got.
+> - **Uploading to a folder grant needs `no_check_bucket true`.** Without it
+>   rclone tries to create the bucket before its first upload, folder-scoped
+>   permissions do not include `CreateBucket`, and the transfer dies with
+>   `CreateBucket 403`. The admin GUI puts it in the registration command it
+>   hands out; add it to an existing remote with
+>   `rclone config update bidas no_check_bucket true`.
 > - **The endpoint takes no path.** `https://bidas.kaist.ac.kr` works;
 >   `.../minio` is rejected — that is the browser console, not the S3 API.
 
 ```bash
 # register the repository once - same address as the website
-mc alias set bidas https://bidas.kaist.ac.kr ACCESS_KEY SECRET_KEY
+rclone config create bidas s3 provider Minio \
+    endpoint https://bidas.kaist.ac.kr \
+    access_key_id ACCESS_KEY secret_access_key SECRET_KEY \
+    no_check_bucket true
 
-mc ls bidas                                          # buckets
-mc ls --recursive bidas/array-collection/            # everything in one bucket
-mc du bidas/array-collection                         # size on disk
-mc cp bidas/shared/examples/example.tsv .           # one file
-mc mirror bidas/array-collection/assay/ ./local/   # a whole tree, resumable
-mc share download --expire 168h bidas/shared/README.md
+rclone lsd bidas:                                     # buckets
+rclone ls  bidas:array-collection                     # everything in one bucket
+rclone size bidas:array-collection                    # size on disk
+rclone copy bidas:shared/examples/example.tsv . -P    # one file
+rclone copy bidas:array-collection/assay ./local -P   # a whole tree, resumable
+rclone link bidas:shared/README.md --expire 168h      # a share link
 ```
 
-Administration:
+Administration — this half has no rclone equivalent, so it stays `mc`:
 
 ```bash
 mc admin info bidas                                  # server health
@@ -492,15 +497,13 @@ mc anonymous set none bidas/public                   # close it again
 ./scripts/install-mc.sh     # refuses anything that is not MinIO's client
 ```
 
-> **This is currently broken.** `dl.min.io` answers **410 Gone** for the client
-> binary (checked 2026-12-14), so the script has nothing to download. Until
-> there is a replacement URL, take the client out of the server image, which
-> ships it:
->
-> ```bash
-> docker run --rm --entrypoint cat minio/minio:latest /usr/bin/mc > scripts/mc
-> chmod +x scripts/mc && ./scripts/mc --version
-> ```
+It takes the binary out of the `minio/minio` image, which ships it, rather
+than from `dl.min.io` — that URL has answered **410 Gone** for the client since
+at least 2026-12-14. Docker is therefore required to install it.
+
+This client is for **administration** (`mc admin user`, `mc admin policy`,
+`mc admin accesskey`, `mc anonymous`), which the S3 API does not cover and
+rclone cannot do. Moving data is rclone's job.
 
 `./scripts/mc.sh <args>` runs it against this deployment with the admin alias
 already configured — no `sudo`, no Docker:

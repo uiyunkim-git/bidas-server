@@ -296,7 +296,7 @@ class Store:
 
         Refused past `limit`: each key is a separate server-side copy, so a
         large folder would hold this request open for minutes and leave a
-        half-renamed folder behind if it timed out. `mc mv` is the right tool
+        half-renamed folder behind if it timed out. `rclone move` is the right tool
         there, and the screen says so.
         """
         if not (src.endswith("/") and dst.endswith("/")):
@@ -310,7 +310,7 @@ class Store:
                 raise StoreError(
                     f"이 폴더에는 파일이 {len(keys):,}개 있습니다. "
                     f"{limit:,}개를 넘으면 화면에서 옮기지 않습니다 — "
-                    f"mc mv 로 옮겨 주세요."
+                    f"rclone move 로 옮겨 주세요."
                 )
             for key in keys:
                 self._s3.copy_object(bucket, dst + key[len(src):], CopySource(bucket, key))
@@ -697,8 +697,8 @@ class Store:
         makes belongs to whoever is signed in -- which here is an
         administrator, and would quietly hand out full admin rights under a
         name that reads like a researcher's. The payload is the library's own,
-        with the one field it omits put back; `mc admin accesskey create
-        --user` sends exactly this.
+        with the one field it omits put back; MinIO's own `mc admin accesskey
+        create --user` sends exactly this.
         """
         payload = {
             "status": "enabled",

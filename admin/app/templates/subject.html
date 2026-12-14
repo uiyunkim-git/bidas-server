@@ -54,9 +54,15 @@
   <input type="hidden" name="csrf" value="{{ csrf }}">
   <div class="card">
     <header>버킷과 폴더
-      <span class="sub">폴더 이름을 펼쳐서 그 폴더에만 권한을 줄 수 있습니다 · <b>쓰기</b>는 읽기를 포함합니다</span>
+      <span class="sub">폴더 이름을 펼쳐서 그 폴더에만 권한을 줄 수 있습니다</span>
       <span class="spin">불러오는 중…</span>
     </header>
+    <div class="grid-legend">
+      <span><b>{{ WORD['read'] }}</b> {{ HELP['read'] }}</span>
+      <span><b>{{ WORD['write'] }}</b> {{ HELP['write'] }}</span>
+      <span><span class="hook" aria-hidden="true">↳</span> 로 시작하는 줄은 위 폴더에서 내려온 권한입니다 —
+        여기서는 줄일 수 없고, 더 줄 수만 있습니다</span>
+    </div>
     <table class="grid">
       <tbody>
       {% for node in tree %}{{ m.row(node, subject.kind, quote(subject.name), base) }}{% endfor %}
@@ -69,7 +75,7 @@
     <div class="inner">
       <div class="note warn">켜면 그 버킷 안의 <b>모든 파일 이름</b>이 목록에 나옵니다. 내용은 여전히 권한이 있는
         폴더만 열 수 있지만, 어떤 파일이 있는지는 전부 보입니다. 꺼 두면 아무것도 새어 나가지 않는 대신
-        <code>mc ls bidas/버킷</code> 같은 버킷 루트 조회가 거절됩니다.</div>
+        <code>rclone lsd bidas:버킷</code> 같은 버킷 루트 조회가 거절됩니다.</div>
       <div class="check-list">
         {% for node in tree %}
         <label class="check">

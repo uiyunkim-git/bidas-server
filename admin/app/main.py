@@ -38,10 +38,23 @@ from .policy import (
 )
 from .store import Store, StoreError, Subject
 
+#: One word per level, for every screen in the app. Two names for the same
+#: thing is exactly what this dictionary exists to prevent -- the words say
+#: what the person can DO, because "읽기 / 쓰기" told a reader nothing about
+#: whether that meant downloading, uploading or both.
+LEVEL_WORD = {NONE: "없음", READ: "내려받기", WRITE: "올리기까지"}
+#: The same words, spelled out once, where there is room to explain them.
+LEVEL_HELP = {
+    NONE: "아무것도 할 수 없습니다",
+    READ: "파일을 내려받을 수 있습니다",
+    WRITE: "내려받기에 더해 올리기·덮어쓰기·지우기까지 됩니다",
+}
+
 BASE_PATH = os.environ.get("ADMIN_BASE_PATH", "").rstrip("/")
 DEFAULT_ENDPOINT = os.environ.get("MINIO_ENDPOINT", "minio:9000")
 DEFAULT_SECURE = os.environ.get("MINIO_SECURE", "false").lower() == "true"
-#: What people type into `mc alias set` -- the public address, not ours.
+#: What people put in `rclone config create ... endpoint` -- the public
+#: address, not ours.
 S3_PUBLIC = os.environ.get("S3_PUBLIC_ENDPOINT", "https://bidas.kaist.ac.kr")
 SITE_NAME = os.environ.get("ADMIN_SITE_NAME", "BIDAS")
 #: Where the MinIO console sits on the same host. The sidebar links into it so
@@ -188,7 +201,9 @@ def page(request: Request, name: str, **ctx) -> HTMLResponse:
             "field_name": field_name,
             "browse_field": browse_field,
             "quote": quote,
-            "LEVELS": ((NONE, "없음"), (READ, "읽기"), (WRITE, "쓰기")),
+            "LEVELS": tuple(LEVEL_WORD.items()),
+            "WORD": LEVEL_WORD,
+            "HELP": LEVEL_HELP,
             **ctx,
         },
     )
@@ -366,7 +381,7 @@ class Reach:
 
 
 def _root_blocked(effective: list[tuple[AccessSpec, str]]) -> list[str]:
-    """Buckets where `mc ls bidas/<bucket>` will be refused.
+    """Buckets where `rclone lsd bidas:<bucket>` will be refused.
 
     Only where the person has folder grants but not the whole bucket, and the
     browse toggle is off. Saying it about a bucket they hold outright would be
@@ -1136,7 +1151,7 @@ def files_grant(
         where = f"{bucket}/{here}" if here else bucket
         session.flash = (
             f"{name} 의 {where} 권한을 "
-            + {READ: "읽기", WRITE: "읽기+쓰기"}.get(level, "없음")
+            + LEVEL_WORD.get(level, LEVEL_WORD[NONE])
             + " 로 바꿨습니다."
         )
     except (StoreError, PolicyError) as exc:

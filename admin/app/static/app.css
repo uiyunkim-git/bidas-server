@@ -562,7 +562,16 @@ input.plain {
 .grid tr.bucket-row:hover > td { background: var(--surface-sunk); }
 .grid tr:not(.bucket-row):hover > td { background: var(--surface-sunk); }
 .grid td.name { width: auto; }
-.grid td.control { width: 244px; text-align: right; padding-right: 16px; }
+/*  Wide enough that the note from above and the control sit on ONE line:
+    wrapping them made every inherited row twice as tall and buried the
+    control under its own explanation.  */
+.grid td.control { width: 424px; text-align: right; }
+/*  The cell holds two different things: what came from above (a note) and
+    what can be chosen here (the control). They never share a shape.  */
+.control-wrap {
+    display: flex; align-items: center; justify-content: flex-end;
+    gap: 10px; flex-wrap: wrap; padding: 6px 16px 6px 0;
+}
 
 .node { display: flex; align-items: center; gap: 2px; min-height: var(--row-h); padding-left: 12px; }
 
@@ -630,9 +639,31 @@ input.plain {
 .seg input[value="write"]:checked + label { color: var(--write); }
 .seg input:focus-visible + label { box-shadow: var(--ring); }
 
-/* a row that only has a level because an ancestor granted one: it can be
-   raised but never lowered, so "없음" is not offered at all. */
-.seg.from-parent { border-style: dashed; border-color: var(--read-line); background: var(--read-pale); }
+/* What an ancestor already granted. Deliberately not a control: no box, no
+   border, lighter than the words beside it, and it names the folder it came
+   from -- the one question the old "상속 읽기" chip could not answer. */
+.from-above {
+    font-size: 12px; color: var(--ink-faint); white-space: nowrap;
+    display: inline-flex; align-items: baseline; gap: 3px;
+}
+.from-above .hook { color: var(--read); font-weight: 700; font-size: 13px; }
+.from-above .src {
+    display: inline-block; max-width: 116px; overflow: hidden;
+    text-overflow: ellipsis; white-space: nowrap; vertical-align: bottom;
+    font-weight: 650; color: var(--ink-soft);
+}
+/* a row that already inherits the top level has nothing left to choose */
+.no-more { font-size: 12px; color: var(--ink-faint); font-style: italic; }
+
+/* what the two words mean, said once, above the rows that use them */
+.grid-legend {
+    display: flex; flex-wrap: wrap; gap: 4px 20px;
+    padding: 10px 16px; border-bottom: 1px solid var(--line-soft);
+    background: var(--surface-sunk);
+    font-size: 12px; color: var(--ink-faint);
+}
+.grid-legend b { color: var(--ink-soft); font-weight: 650; }
+.grid-legend .hook { color: var(--read); font-weight: 700; }
 
 .changed > td { background: var(--write-pale) !important; }
 .changed .node { box-shadow: inset 3px 0 0 var(--write); }
@@ -698,18 +729,6 @@ input.plain {
 .reach-head .ico { color: var(--folder); }
 .reach-head .path { font-family: var(--mono); font-size: 13px; font-weight: 700; word-break: break-all; }
 .reach-group .cmd + .cmd { margin-top: 8px; }
-
-/* a quiet switch between the two clients, so only one set of commands shows */
-.switch { display: inline-flex; background: var(--surface-sunk); border: 1px solid var(--line-soft); border-radius: var(--radius); padding: 2px; }
-.switch button {
-    border: 0; background: transparent; cursor: pointer;
-    padding: 5px 14px; border-radius: var(--radius-sm);
-    font-size: 12.5px; color: var(--ink-faint);
-}
-.switch button[aria-pressed="true"] {
-    background: var(--surface); color: var(--ink); font-weight: 650;
-    box-shadow: 0 1px 2px rgba(0, 0, 0, .18);
-}
 
 /* ── usage bars ──────────────────────────────────────────────────────── */
 
@@ -975,7 +994,10 @@ tr.loading td { padding: 10px 18px; font-size: 12.5px; color: var(--ink-faint); 
     /* the grid becomes two lines per row: name above, control below */
     .grid td.name, .grid td.control { display: block; width: auto; }
     .grid td.name { border-bottom: 0; padding-bottom: 0; }
-    .grid td.control { text-align: left; padding: 4px 13px 9px 42px; }
+    .grid td.control { text-align: left; padding: 0 13px 5px 42px; }
+    .control-wrap { justify-content: flex-start; padding: 0; gap: 7px; }
+    .from-above { white-space: normal; }
+    .grid-legend { padding: 9px 13px; gap: 3px 14px; }
     .card > header .sub { display: none; }
     .grid tr.bucket-row td.control { padding-left: 13px; }
     .seg { width: 100%; }

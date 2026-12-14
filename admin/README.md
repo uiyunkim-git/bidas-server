@@ -41,7 +41,7 @@ there is no database, and nothing to drift.
 | 폴더 이름 공개 (고급 토글) | unconditioned `ListBucket` with the object grants left alone |
 
 Bucket visibility is scoped to the buckets a person has a grant in, so
-`mc ls bidas` never names a bucket they cannot touch.
+`rclone lsd bidas:` never names a bucket they cannot touch.
 
 ## Three things MinIO does that the generator has to know
 
@@ -50,7 +50,8 @@ All three were measured against `RELEASE.2025-09-07`, not read in a manual.
 
 1. **`""` must never appear in an `s3:prefix` condition.** With it, a recursive
    listing returns every key in the bucket and the folder boundary is gone.
-2. **Leaving it out means `mc ls bidas/<bucket>` is refused.** mc sends
+2. **Leaving it out means listing the bucket root is refused** --
+   `rclone lsd bidas:<bucket>`, and `mc ls` the same way. Both send
    `HEAD /<bucket>/` first, and HeadBucket carries no prefix key to match on.
    There is no setting that gives a browsable bucket root *and* keeps the other
    file names hidden — which is why the browse toggle is a deliberate choice
@@ -88,7 +89,7 @@ pip install pytest minio && python -m pytest admin/tests -q
 | `MINIO_ENDPOINT` | `host:port` of the MinIO API, from inside the network |
 | `MINIO_SECURE` | `true` if that endpoint is HTTPS |
 | `ADMIN_BASE_PATH` | public path prefix, e.g. `/manage` — the proxy strips it, the app writes it back into every link |
-| `S3_PUBLIC_ENDPOINT` | the address printed in the `mc` / `rclone` commands people are handed |
+| `S3_PUBLIC_ENDPOINT` | the address printed in the `rclone` commands people are handed |
 | `ADMIN_SITE_NAME` | title in the sidebar |
 | `ADMIN_IDLE_TIMEOUT` | seconds a sign-in survives without use, default 28800 |
 

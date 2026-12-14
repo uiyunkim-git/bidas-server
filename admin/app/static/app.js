@@ -3,12 +3,11 @@
    Every screen works with this file blocked; it just costs a full page load
    per folder opened, and the save goes straight through without the preview.
 
-   Five behaviours:
+   Four behaviours:
      1. folder rows, fetched when a row is opened
      2. a save bar that appears only once something has actually changed
      3. the preview dialog before a save is committed
-     4. mc / rclone switch on the "what they can reach" tab, remembered
-     5. copy buttons                                                       */
+     4. copy buttons                                                       */
 (function () {
     "use strict";
 
@@ -185,31 +184,7 @@
         });
     }
 
-    /* ── 4. one client at a time ──────────────────────────────────────── */
-
-    var STORE = "bidas.manage.tool";
-
-    function showTool(tool) {
-        Array.prototype.forEach.call(document.querySelectorAll("[data-tool]"), function (el) {
-            el.hidden = el.dataset.tool !== tool;
-        });
-        Array.prototype.forEach.call(document.querySelectorAll("[data-tool-pick]"), function (b) {
-            b.setAttribute("aria-pressed", String(b.dataset.toolPick === tool));
-        });
-        try { localStorage.setItem(STORE, tool); } catch (err) { /* private mode */ }
-    }
-
-    if (document.querySelector("[data-tool-pick]")) {
-        var saved = "mc";
-        try { saved = localStorage.getItem(STORE) || "mc"; } catch (err) { /* ignore */ }
-        showTool(saved);
-        document.addEventListener("click", function (e) {
-            var pick = e.target.closest("[data-tool-pick]");
-            if (pick) showTool(pick.dataset.toolPick);
-        });
-    }
-
-    /* ── 5. copy buttons ──────────────────────────────────────────────── */
+    /* ── 4. copy buttons ──────────────────────────────────────────────── */
 
     document.addEventListener("click", function (e) {
         var btn = e.target.closest("[data-copy]");
@@ -652,7 +627,7 @@
         $("[data-meta]", pv).textContent = "";
         $("[data-body]", pv).innerHTML = '<div class="preview-none">여는 중…</div>';
         $("[data-dl]", pv).href = pv.dataset.download + "?key=" + encodeURIComponent(key);
-        $("#mccmd").textContent = "mc cp bidas/" + ex.dataset.bucket + "/" + key + " .";
+        $("#dlcmd").textContent = "rclone copy bidas:" + ex.dataset.bucket + "/" + key + " . -P";
         pv.showModal();
 
         fetch(pv.dataset.preview + "?key=" + encodeURIComponent(key), {credentials: "same-origin"})

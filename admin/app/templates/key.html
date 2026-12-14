@@ -19,7 +19,7 @@
     <div class="cmd-label">비밀 키</div>
     {{ m.cmd(created.secretKey) }}
     <div class="cmd-label">{{ subject.name }}에게 보낼 등록 명령</div>
-    {{ m.cmd('mc alias set bidas ' ~ s3_public ~ ' ' ~ created.accessKey ~ ' ' ~ created.secretKey) }}
+    {{ m.cmd('rclone config create bidas s3 provider Minio endpoint ' ~ s3_public ~ ' access_key_id ' ~ created.accessKey ~ ' secret_access_key ' ~ created.secretKey ~ ' no_check_bucket true') }}
     <div class="note">이 키는 {{ subject.name }}과(와) 똑같은 폴더 권한만 갖습니다. 권한을 바꾸면 키에도 바로 반영되고,
       ‘계정’ 탭에서 언제든 끊을 수 있습니다.</div>
     <div class="btn-row">

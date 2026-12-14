@@ -154,20 +154,62 @@ def main() -> int:
         else:
             bad("되돌려도 저장 바가 남는다", json.dumps(back))
 
-        # ── 2. an inherited row never offers "없음" ──────────────────────
-        head("상속된 권한은 여기서 줄일 수 없다")
-        lowered = page.evaluate("""() => {
-            const rows = [...document.querySelectorAll('.grid .seg.from-parent')];
-            return {rows: rows.length,
-                    withNone: rows.filter(s => s.querySelector('input[value=none] + label')
-                        && s.querySelector('input[value=none] + label').textContent.trim() === '없음').length};
+        # ── 2. what came from above is a note, not a choice ──────────────
+        #  The complaint this replaces: 읽기 / 쓰기 / 상속 읽기 sat in one
+        #  control looking like three of a kind. So: the inherited level must
+        #  live OUTSIDE the control, must name the folder it came from, and
+        #  the control must hold only choices that can really be made.
+        head("위에서 내려온 권한은 선택지가 아니라 설명이다")
+        inh = page.evaluate("""() => {
+            const notes = [...document.querySelectorAll('.grid .from-above')];
+            const segs  = [...document.querySelectorAll('.grid .seg')];
+            const labels = segs.flatMap(s => [...s.querySelectorAll('label')]
+                                               .map(l => l.textContent.trim()));
+            return {
+                notes: notes.length,
+                insideControl: notes.filter(n => n.closest('.seg')).length,
+                named: notes.filter(n => n.querySelector('.src')
+                                      && n.querySelector('.src').textContent.trim()).length,
+                sample: notes.length ? notes[0].textContent.replace(/\\s+/g, ' ').trim() : '',
+                inheritLabels: labels.filter(t => t.includes('상속')).length,
+                oldWords: labels.filter(t => t === '읽기' || t === '쓰기').length,
+                withNone: segs.filter(s => s.closest('tr')
+                                        && s.closest('tr').querySelector('.from-above')
+                                        && s.querySelector('input[value=none] + label')
+                                        && s.querySelector('input[value=none] + label')
+                                             .textContent.trim() === '없음').length,
+            };
         }""")
-        if lowered["rows"] and not lowered["withNone"]:
-            ok("상속 행에는 ‘없음’이 없다", f"상속 행 {lowered['rows']}개")
-        elif not lowered["rows"]:
+        if not inh["notes"]:
             bad("상속 행이 하나도 없어 확인하지 못했다")
         else:
-            bad("상속 행이 ‘없음’을 제안한다", json.dumps(lowered))
+            if not inh["insideControl"]:
+                ok("내려온 권한이 선택 컨트롤 밖에 있다", f"{inh['notes']}줄 · {inh['sample']}")
+            else:
+                bad("내려온 권한이 아직 컨트롤 안에 있다", json.dumps(inh))
+
+            if inh["named"] == inh["notes"]:
+                ok("내려온 권한이 어느 폴더에서 왔는지 말한다", inh["sample"])
+            else:
+                bad("출처 폴더가 적혀 있지 않다", json.dumps(inh))
+
+            if not inh["withNone"]:
+                ok("상속 행에는 ‘없음’이 없다", f"상속 행 {inh['notes']}개")
+            else:
+                bad("상속 행이 ‘없음’을 제안한다", json.dumps(inh))
+
+        if not inh["inheritLabels"] and not inh["oldWords"]:
+            ok("컨트롤에 ‘상속 읽기’·‘읽기’·‘쓰기’가 없다")
+        else:
+            bad("옛 라벨이 남아 있다", json.dumps(inh))
+
+        legend = page.evaluate("""() => {
+            const l = document.querySelector('.grid-legend');
+            return l ? l.textContent.replace(/\\s+/g, ' ').trim() : ''; }""")
+        if "내려받기" in legend and "올리기까지" in legend and "↳" in legend:
+            ok("두 낱말과 ↳ 가 무엇인지 표 위에 적혀 있다", legend[:70])
+        else:
+            bad("권한 낱말 설명이 없다", legend[:90])
 
         # ── 3. folders load on demand, and an empty one says so ──────────
         head("폴더는 눌렀을 때 불러온다")
@@ -205,32 +247,37 @@ def main() -> int:
             bad("미리보기가 열리지 않거나 비어 있다", json.dumps(dlg, ensure_ascii=False))
         page.keyboard.press("Escape")
 
-        # ── 5. one client at a time, remembered ──────────────────────────
-        head("mc / rclone 전환")
+        # ── 5. one client, and it is rclone ──────────────────────────────
+        #  mc is not installable any more (dl.min.io answers 410 Gone), so no
+        #  screen may hand out an mc command. The whole tab is read, not just
+        #  the command boxes: the notes around them used to name mc too.
+        head("클라이언트 — rclone 하나로만 안내한다")
         page.goto(f"{subject}?tab=reach", wait_until="networkidle")
-        shown = page.evaluate("""() => ({
-            mc: [...document.querySelectorAll('[data-tool=mc]')].filter(e => !e.hidden).length,
-            rclone: [...document.querySelectorAll('[data-tool=rclone]')].filter(e => !e.hidden).length })""")
-        if shown["mc"] and not shown["rclone"]:
-            ok("처음에는 mc 명령만 보인다", json.dumps(shown))
+        cmds = page.evaluate(
+            "() => [...document.querySelectorAll('#reach code')].map(e => e.textContent.trim())")
+        tabtext = page.inner_text("main")
+        stray = [c for c in cmds if c.split(" ")[0] in ("mc", "mcli")]
+        if cmds and not stray:
+            ok(f"명령 {len(cmds)}개가 모두 rclone", " / ".join(c[:40] for c in cmds[:3]))
         else:
-            bad("두 클라이언트 명령이 같이 보인다", json.dumps(shown))
+            bad("mc 명령이 아직 남아 있다", json.dumps(stray, ensure_ascii=False))
 
-        page.click("[data-tool-pick=rclone]")
-        page.wait_for_timeout(200)
-        swapped = page.evaluate("""() => ({
-            mc: [...document.querySelectorAll('[data-tool=mc]')].filter(e => !e.hidden).length,
-            rclone: [...document.querySelectorAll('[data-tool=rclone]')].filter(e => !e.hidden).length })""")
-        if swapped["rclone"] and not swapped["mc"]:
-            ok("rclone으로 바꾸면 rclone 명령만 보인다", json.dumps(swapped))
+        if "mc " not in tabtext and "alias set" not in tabtext:
+            ok("설명 문구에도 mc가 없다")
         else:
-            bad("전환이 반영되지 않는다", json.dumps(swapped))
+            bad("설명 문구가 mc를 언급한다",
+                next((l for l in tabtext.splitlines() if "mc " in l or "alias set" in l), ""))
 
-        page.reload(wait_until="networkidle")
-        remembered = page.eval_on_selector(
-            "[data-tool-pick=rclone]", "e => e.getAttribute('aria-pressed')")
-        ok("새로고침해도 고른 클라이언트를 기억한다") if remembered == "true" else \
-            bad("새로고침하면 선택이 풀린다", str(remembered))
+        if page.query_selector("[data-tool-pick]") is None:
+            ok("클라이언트 고르는 전환 버튼이 사라졌다")
+        else:
+            bad("클라이언트 전환 버튼이 남아 있다")
+
+        reg = next((c for c in cmds if c.startswith("rclone config create")), "")
+        if "provider Minio" in reg and "endpoint " in reg:
+            ok("등록 명령이 provider와 endpoint를 모두 담는다", reg[:70])
+        else:
+            bad("등록 명령이 올바르지 않다", reg[:90])
 
         # ── 5b. the file explorer's destructive paths ───────────────────
         head("파일 관리 — 지우기는 이름을 다 칠 때까지 잠겨 있다")

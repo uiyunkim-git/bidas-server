@@ -1,5 +1,6 @@
 {% import "_icons.html" as i %}
-{% set names = {'read': '읽기', 'write': '읽기+쓰기', 'none': '없음'} %}
+{#  One vocabulary, defined in main.py, used on every screen.  #}
+{% set names = WORD %}
 <form method="dialog">
   <div class="dlg-head">
     <h2>{% if changes %}{{ changes|length }}곳이 바뀝니다{% else %}바뀌는 것이 없습니다{% endif %}</h2>

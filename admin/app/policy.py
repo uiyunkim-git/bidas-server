@@ -12,9 +12,10 @@ traps are not in the documentation:
     emitted; a 114 MiB multipart upload works without it.
   * Putting ``""`` in the ``s3:prefix`` list lets a recursive listing return
     every key in the bucket, which throws away the folder boundary.  It is
-    never emitted.  The cost is that ``mc ls bidas/<bucket>`` is refused
-    (mc sends HEAD /<bucket>/ first, and HeadBucket carries no prefix key),
-    which is what BROWSE exists to trade away deliberately.
+    never emitted.  The cost is that listing the bucket root is refused --
+    ``rclone lsd bidas:<bucket>``, and ``mc ls`` the same way: both send
+    HeadBucket first, and HeadBucket carries no prefix key.  That is what
+    BROWSE exists to trade away deliberately.
   * MinIO filters ``ListBuckets`` by what the policy allows, so scoping the
     bucket-visibility statement to the granted buckets hides the names of
     every other bucket -- no extra deny needed.

@@ -35,22 +35,17 @@
 {% endif %}
 {% if root_blocked %}
 <div class="note info"><b>{{ root_blocked|join(', ') }}</b> 는 버킷 루트 조회
-  (<code>mc ls bidas/{{ root_blocked[0] }}</code>)가 거절됩니다 — 폴더 단위로만 권한이 있기 때문입니다.
+  (<code>rclone lsd bidas:{{ root_blocked[0] }}</code>)가 거절됩니다 — 폴더 단위로만 권한이 있기 때문입니다.
   아래처럼 폴더 경로까지 적어 주세요. 루트가 열리게 하려면 ‘폴더 권한’ 탭의 고급에서 켤 수 있습니다.</div>
 {% endif %}
 
 <div class="card" id="reach">
   <header>이 {{ '그룹의 구성원' if subject.kind == 'group' else '사람' }}에게 그대로 보내 주면 되는 안내
-    <div class="switch" role="group" aria-label="클라이언트 고르기">
-      <button type="button" data-tool-pick="mc" aria-pressed="true">mc</button>
-      <button type="button" data-tool-pick="rclone" aria-pressed="false">rclone</button>
-    </div>
-  </header>
+    <span class="sub">rclone 기준입니다 — 설치는 <code>rclone.org</code></span></header>
 
   <div class="body">
     <div class="cmd-label">처음 한 번만 — 등록</div>
-    {{ m.cmd('mc alias set bidas ' ~ s3_public ~ ' ' ~ subject.name ~ ' <비밀번호>', 'mc') }}
-    {{ m.cmd('rclone config create bidas s3 provider Minio endpoint ' ~ s3_public ~ ' access_key_id ' ~ subject.name ~ ' secret_access_key <비밀번호>' ~ (' no_check_bucket true' if writable else ''), 'rclone') }}
+    {{ m.cmd('rclone config create bidas s3 provider Minio endpoint ' ~ s3_public ~ ' access_key_id ' ~ subject.name ~ ' secret_access_key <비밀번호>' ~ (' no_check_bucket true' if writable else '')) }}
     <p class="hint">비밀번호 자리에는 ‘계정’ 탭에서 발급한 접근 키를 넣는 편이 안전합니다.</p>
   </div>
 
@@ -62,14 +57,15 @@
       {{ m.level_pill(r.level) }}
       {% if r.via != '본인' %}<span class="pill off">{{ r.via }}</span>{% endif %}
     </div>
-    <div class="cmd-label">받기</div>
-    {{ m.cmd('mc ls --recursive bidas/' ~ r.path, 'mc') }}
-    {{ m.cmd('mc cp --recursive bidas/' ~ r.path ~ ' ./' ~ (r.prefix.rstrip('/').split('/')|last or r.bucket), 'mc') }}
-    {{ m.cmd('rclone copy bidas:' ~ r.path ~ ' ./' ~ (r.prefix.rstrip('/').split('/')|last or r.bucket) ~ ' -P', 'rclone') }}
+    {% set here = r.prefix.rstrip('/').split('/')|last or r.bucket %}
+    <div class="cmd-label">내려받기</div>
+    {{ m.cmd('rclone ls bidas:' ~ r.path) }}
+    {{ m.cmd('rclone copy bidas:' ~ r.path ~ ' ./' ~ here ~ ' -P') }}
     {% if r.level == 'write' %}
     <div class="cmd-label" style="margin-top:12px">올리기</div>
-    {{ m.cmd('mc mirror ./내폴더/ bidas/' ~ r.path, 'mc') }}
-    {{ m.cmd('rclone copy ./내폴더 bidas:' ~ r.path ~ ' -P --transfers 16', 'rclone') }}
+    {{ m.cmd('rclone copy ./' ~ here ~ ' bidas:' ~ r.path ~ ' -P --transfers 16') }}
+    <div class="cmd-label" style="margin-top:12px">올린 뒤 확인</div>
+    {{ m.cmd('rclone check ./' ~ here ~ ' bidas:' ~ r.path ~ ' --one-way') }}
     {% endif %}
   </div>
   {% endfor %}

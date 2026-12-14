@@ -67,8 +67,9 @@
           <label for="lvl-{{ value }}">{{ label }}</label>
           {% endfor %}
         </span>
-        <div class="hint"><b>쓰기</b>는 읽기를 포함합니다. <b>없음</b>을 고르면 이 {{ '폴더' if prefix else '버킷' }}에
-          직접 준 권한만 거둡니다 — 상위에서 물려받은 권한은 그대로 남습니다.</div>
+        <div class="hint"><b>{{ WORD['read'] }}</b> {{ HELP['read'] }}. <b>{{ WORD['write'] }}</b> {{ HELP['write'] }}.
+          <b>{{ WORD['none'] }}</b>을 고르면 이 {{ '폴더' if prefix else '버킷' }}에 직접 준 권한만 거둡니다 —
+          위 폴더에서 내려온 권한은 그대로 남습니다.</div>
       </label>
 
       <div class="btn-row" style="margin-top:16px">

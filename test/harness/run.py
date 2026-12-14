@@ -880,13 +880,20 @@ def main() -> int:
     mgr.set_grants("user", user, {(NEURO, "Hippocampus/"): "read"})
     html = mgr.preview("user", user, {(NEURO, "Hippocampus/"): "write",
                                       (ARRAY, "STG/"): "read"})
-    checks += 1
-    wants = ["Hippocampus", "STG", "읽기+쓰기"]
+    checks += 2
+    #  One vocabulary across the whole app: the preview must speak it too.
+    wants = ["Hippocampus", "STG", "올리기까지"]
     if all(w in html for w in wants):
         print(f"  {GREEN}✓{OFF} 미리보기에 바뀌는 경로와 권한이 모두 보인다")
     else:
         failures.append("미리보기에 변경 내용이 빠졌다")
         print(f"  {RED}✗{OFF} 미리보기 내용 부족")
+    stale = [w for w in ("읽기+쓰기", "상속 읽기", ">읽기<", ">쓰기<") if w in html]
+    if stale:
+        failures.append(f"미리보기가 옛 권한 용어를 쓴다: {stale}")
+        print(f"  {RED}✗{OFF} 옛 용어가 남아 있다 {stale}")
+    else:
+        print(f"  {GREEN}✓{OFF} 옛 권한 용어(읽기/쓰기/상속 읽기)가 남아 있지 않다")
 
     print(f"\n‘볼 수 있는 것’ 화면이 실제 권한과 맞는다")
     reach = mgr.reach("user", user)
