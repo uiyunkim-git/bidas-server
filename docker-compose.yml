@@ -102,6 +102,9 @@ services:
       # What goes into the mc / rclone commands the screens hand out.
       S3_PUBLIC_ENDPOINT: ${BIDAS_S3_PUBLIC_ENDPOINT:-${PUBLIC_URL}}
       ADMIN_SITE_NAME: ${BIDAS_SITE_NAME:-BIDAS}
+      # Where the console sits, for the links in the sidebar that make this
+      # read as a section of it. The proxy serves it at a fixed /minio/.
+      CONSOLE_PATH: /minio
     networks: [bidas]
     logging: *logging
 

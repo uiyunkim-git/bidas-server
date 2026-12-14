@@ -69,3 +69,19 @@ screen, so the phone pass is worth looking at rather than assuming.
 - The harness takes `mc` out of the `minio/minio` image: `dl.min.io` answers
   **410 Gone** for the client binary as of 2026-12-14, which also breaks
   `scripts/install-mc.sh`.
+
+
+## UI QA
+
+```sh
+./test/qa.sh
+```
+
+45 checks a screenshot cannot make: that the save bar appears only once
+something changed and counts correctly, that an inherited row never offers
+"없음", that folders load on demand, that the preview dialog lists the rows it
+is about to change, that the mc/rclone switch shows one client and is
+remembered — then, across eight pages: no horizontal overflow at 1440, 1280,
+900, 620 and 390 px, every control reachable by name, no duplicate ids, WCAG AA
+contrast on every piece of text, no console errors, no failed requests, and no
+dead internal link.

@@ -1,17 +1,25 @@
 {% extends "base.html" %}
 {% import "_macros.html" as m with context %}
+{% import "_icons.html" as i %}
 {% set nav = 'people' %}
 {% block title %}{{ subject.name }}{% endblock %}
-{% block body %}
-<h1>{{ subject.name }}</h1>
-<p class="lede">
-  {{ '그룹' if subject.kind == 'group' else '사용자' }}
-  {%- if subject.kind == 'user' and subject.groups %} · 그룹 {{ subject.groups|join(', ') }}{% endif %}
-  {%- if subject.kind == 'group' %} · 구성원 {{ subject.members|length }}명{% endif %}
-</p>
 
+{% block crumb %}
+<div class="crumb"><a href="{{ base }}/people">사람과 그룹</a> {{ i.icon('chevron') }}
+  {{ '그룹' if subject.kind == 'group' else '사용자' }}</div>
+{% endblock %}
+
+{% block heading %}{{ subject.name }}
+  {%- if subject.kind == 'user' and not subject.enabled %} <span class="pill bad">잠김</span>{% endif %}
+  <span class="sub">
+    {%- if subject.kind == 'user' and subject.groups %}그룹 {{ subject.groups|join(', ') }}
+    {%- elif subject.kind == 'group' %}구성원 {{ subject.members|length }}명{% endif -%}
+  </span>
+{% endblock %}
+
+{% block body %}
 {% if subject.other_policies %}
-<div class="note">이 {{ '그룹' if subject.kind == 'group' else '사람' }}에게는 이 도구가 만들지 않은 정책
+<div class="note warn">이 {{ '그룹' if subject.kind == 'group' else '사람' }}에게는 이 도구가 만들지 않은 정책
   <b>{{ subject.other_policies|join(', ') }}</b> 도 붙어 있습니다. 아래 표에는 나타나지 않지만 실제 권한에는 더해집니다.
   내용은 <a href="{{ base }}/advanced">고급</a>에서 볼 수 있습니다.</div>
 {% endif %}
@@ -33,34 +41,39 @@
       id="grid" data-preview="{{ base }}/people/{{ subject.kind }}/{{ quote(subject.name) }}/preview">
   <input type="hidden" name="csrf" value="{{ csrf }}">
   <div class="card">
-    <header>버킷과 폴더<span class="spin">불러오는 중…</span></header>
+    <header>버킷과 폴더
+      <span class="sub">폴더 이름을 펼쳐서 그 폴더에만 권한을 줄 수 있습니다 · <b>쓰기</b>는 읽기를 포함합니다</span>
+      <span class="spin">불러오는 중…</span>
+    </header>
     <table class="grid">
+      <tbody>
       {% for node in tree %}{{ m.row(node, subject.kind, quote(subject.name), base) }}{% endfor %}
+      </tbody>
     </table>
   </div>
 
   <details class="adv">
     <summary>고급 — 버킷을 열었을 때 폴더 이름까지 보이게 하기</summary>
-    <div>
-      <div class="note">켜면 그 버킷 안의 <b>모든 파일 이름</b>이 목록에 나옵니다. 내용은 여전히 권한이 있는 폴더만
-        열 수 있지만, 어떤 파일이 있는지는 전부 보입니다. 꺼 두면 아무것도 새어 나가지 않는 대신
-        <code>mc ls {{ s3_public }}/버킷</code> 같은 버킷 루트 조회가 거절됩니다.</div>
-      <table>
+    <div class="inner">
+      <div class="note warn">켜면 그 버킷 안의 <b>모든 파일 이름</b>이 목록에 나옵니다. 내용은 여전히 권한이 있는
+        폴더만 열 수 있지만, 어떤 파일이 있는지는 전부 보입니다. 꺼 두면 아무것도 새어 나가지 않는 대신
+        <code>mc ls bidas/버킷</code> 같은 버킷 루트 조회가 거절됩니다.</div>
+      <div class="check-list">
         {% for node in tree %}
-        <tr>
-          <td><label><input type="checkbox" name="{{ browse_field(node.bucket) }}" value="1"
+        <label class="check">
+          <input type="checkbox" name="{{ browse_field(node.bucket) }}" value="1"
                  {% if node.bucket in spec.browsable %}checked{% endif %}>
-            {{ node.bucket }}</label></td>
-        </tr>
+          <span class="name">{{ node.bucket }}</span>
+        </label>
         {% endfor %}
-      </table>
+      </div>
     </div>
   </details>
 
-  <div class="sticky-save">
-    <button class="btn primary" type="submit">저장</button>
-    <a class="btn" href="{{ base }}/people/{{ subject.kind }}/{{ quote(subject.name) }}?tab=reach">취소</a>
-    <span class="muted">저장하기 전에 무엇이 바뀌는지 먼저 보여 드립니다.</span>
+  <div class="save-bar" id="savebar">
+    <span class="count" id="savecount">바뀐 것이 없습니다</span>
+    <a class="btn ghost" href="{{ base }}/people/{{ subject.kind }}/{{ quote(subject.name) }}">되돌리기</a>
+    <button class="btn primary" type="submit">검토하고 저장</button>
   </div>
 </form>
 <dialog id="confirm"></dialog>

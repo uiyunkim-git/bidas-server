@@ -1,0 +1,353 @@
+"""UI QA for the access manager.
+
+Screenshots show what a page looks like once. This checks the things a picture
+cannot: that the controls actually do what they claim, that nothing overflows
+at four widths, that every control can be named by a screen reader, that the
+text meets WCAG AA contrast, and that no page logs an error or asks for a URL
+that answers 404.
+
+Exits non-zero on the first category that fails, with the detail printed.
+"""
+import json
+import os
+import re
+import sys
+
+from playwright.sync_api import sync_playwright
+
+USER = os.environ["MINIO_ROOT_USER"]
+PASS = os.environ["MINIO_ROOT_PASSWORD"]
+BASE = os.environ["MANAGE_URL"].rstrip("/")
+
+G, R, Y, O = "\033[32m", "\033[31m", "\033[33m", "\033[0m"
+checks = 0
+fails: list[str] = []
+
+
+def ok(label, detail=""):
+    global checks
+    checks += 1
+    print(f"  {G}✓{O} {label}" + (f"  {detail}" if detail else ""))
+
+
+def bad(label, detail=""):
+    global checks
+    checks += 1
+    fails.append(f"{label}: {detail}" if detail else label)
+    print(f"  {R}✗{O} {label}" + (f"  {detail}" if detail else ""))
+
+
+def head(title):
+    print(f"\n{title}")
+
+
+# ── contrast, computed the way WCAG defines it ───────────────────────────
+CONTRAST_JS = """
+(sel) => {
+  const lum = c => {
+    const [r,g,b] = c.match(/[\\d.]+/g).slice(0,3).map(Number).map(v => {
+      v /= 255; return v <= 0.03928 ? v/12.92 : Math.pow((v+0.055)/1.055, 2.4);
+    });
+    return 0.2126*r + 0.7152*g + 0.0722*b;
+  };
+  const parse = c => {
+    const n = (c.match(/[\\d.]+/g) || []).map(Number);
+    return n.length >= 4 ? n : [n[0], n[1], n[2], 1];
+  };
+  // Walk to the root collecting every painted layer, then composite from the
+  // bottom up: a translucent highlight over navy is not white.
+  const bgOf = el => {
+    const stack = [];
+    for (let n = el; n; n = n.parentElement) {
+      const c = getComputedStyle(n).backgroundColor;
+      if (!c || /transparent/.test(c)) continue;
+      const [r, g, b, a] = parse(c);
+      if (a > 0) stack.push([r, g, b, a]);
+      if (a === 1) break;
+    }
+    let out = [255, 255, 255];
+    for (let i = stack.length - 1; i >= 0; i--) {
+      const [r, g, b, a] = stack[i];
+      out = [r * a + out[0] * (1 - a), g * a + out[1] * (1 - a), b * a + out[2] * (1 - a)];
+    }
+    return `rgb(${out[0]}, ${out[1]}, ${out[2]})`;
+  };
+  const out = [];
+  document.querySelectorAll(sel).forEach(el => {
+    const t = (el.textContent || '').trim();
+    if (!t || el.offsetParent === null && getComputedStyle(el).position !== 'fixed') return;
+    const s = getComputedStyle(el);
+    const a = lum(s.color), b = lum(bgOf(el));
+    const ratio = (Math.max(a,b) + 0.05) / (Math.min(a,b) + 0.05);
+    const px = parseFloat(s.fontSize);
+    const large = px >= 24 || (px >= 18.66 && parseInt(s.fontWeight) >= 700);
+    out.push({text: t.slice(0, 28), ratio: +ratio.toFixed(2),
+              need: large ? 3 : 4.5, size: px, weight: s.fontWeight,
+              cls: el.className.toString().slice(0, 30)});
+  });
+  return out;
+}
+"""
+
+
+def main() -> int:
+    with sync_playwright() as pw:
+        browser = pw.chromium.launch(args=["--no-sandbox"])
+        ctx = browser.new_context(viewport={"width": 1280, "height": 900})
+        page = ctx.new_page()
+
+        errors: list[str] = []
+        requests_failed: list[str] = []
+        page.on("console", lambda m: errors.append(f"{m.type}: {m.text}")
+                if m.type in ("error",) else None)
+        page.on("requestfailed",
+                lambda r: requests_failed.append(f"{r.url} {r.failure}"))
+        page.on("response", lambda r: requests_failed.append(
+            f"{r.status} {r.url}") if r.status >= 400 else None)
+
+        # ── sign in ──────────────────────────────────────────────────────
+        head("로그인")
+        page.goto(f"{BASE}/login", wait_until="networkidle")
+        page.fill("input[name=access_key]", USER)
+        page.fill("input[name=secret_key]", PASS)
+        page.click("button[type=submit]")
+        page.wait_for_load_state("networkidle")
+        if "/people" in page.url:
+            ok("관리자 계정으로 들어간다")
+        else:
+            bad("로그인이 사람 목록으로 이어지지 않는다", page.url)
+            return report()
+
+        subject = f"{BASE}/people/user/kim-researcher"
+
+        # ── 1. the save bar only exists when something changed ───────────
+        head("저장 바는 바뀐 것이 있을 때만 나온다")
+        page.goto(f"{subject}?tab=access", wait_until="networkidle")
+        visible = page.eval_on_selector("#savebar", "e => e.classList.contains('on')")
+        bad("처음에는 저장 바가 숨어 있다", "열자마자 보인다") if visible else \
+            ok("처음에는 저장 바가 숨어 있다")
+
+        # flip one row, the bar should appear and count exactly one
+        page.eval_on_selector_all(
+            ".grid tr:not(.bucket-row) .seg input[value=write]",
+            "els => els.length && els[0].click()")
+        page.wait_for_timeout(250)
+        state = page.evaluate("""() => ({
+            on: document.querySelector('#savebar').classList.contains('on'),
+            text: document.querySelector('#savecount').textContent.trim(),
+            marked: document.querySelectorAll('.grid tr.changed').length })""")
+        if state["on"] and state["marked"] == 1 and "1곳" in state["text"]:
+            ok("한 곳 바꾸면 ‘1곳 바뀌었습니다’", state["text"])
+        else:
+            bad("저장 바의 변경 개수가 틀리다", json.dumps(state, ensure_ascii=False))
+
+        # put it back: the bar must retract, nothing left marked
+        page.eval_on_selector_all(
+            ".grid tr.changed .seg input[value=none], .grid tr.changed .seg input[value=read]",
+            "els => els.length && els[0].click()")
+        page.wait_for_timeout(250)
+        back = page.evaluate("""() => ({
+            on: document.querySelector('#savebar').classList.contains('on'),
+            marked: document.querySelectorAll('.grid tr.changed').length })""")
+        if not back["on"] and back["marked"] == 0:
+            ok("되돌리면 저장 바가 다시 숨는다")
+        else:
+            bad("되돌려도 저장 바가 남는다", json.dumps(back))
+
+        # ── 2. an inherited row never offers "없음" ──────────────────────
+        head("상속된 권한은 여기서 줄일 수 없다")
+        lowered = page.evaluate("""() => {
+            const rows = [...document.querySelectorAll('.grid .seg.from-parent')];
+            return {rows: rows.length,
+                    withNone: rows.filter(s => s.querySelector('input[value=none] + label')
+                        && s.querySelector('input[value=none] + label').textContent.trim() === '없음').length};
+        }""")
+        if lowered["rows"] and not lowered["withNone"]:
+            ok("상속 행에는 ‘없음’이 없다", f"상속 행 {lowered['rows']}개")
+        elif not lowered["rows"]:
+            bad("상속 행이 하나도 없어 확인하지 못했다")
+        else:
+            bad("상속 행이 ‘없음’을 제안한다", json.dumps(lowered))
+
+        # ── 3. folders load on demand, and an empty one says so ──────────
+        head("폴더는 눌렀을 때 불러온다")
+        before = page.eval_on_selector_all(".grid tr", "e => e.length")
+        page.eval_on_selector_all(
+            ".grid tr:not(.bucket-row) .twisty[aria-expanded=false]",
+            "els => els.length && els[0].click()")
+        page.wait_for_timeout(1200)
+        after = page.eval_on_selector_all(".grid tr", "e => e.length")
+        placeholder = page.eval_on_selector_all(
+            ".grid tr.loading", "e => e.map(x => x.textContent.trim())")
+        if after > before or placeholder:
+            ok("폴더를 펼치면 행이 늘거나 ‘없음’을 알려 준다",
+               f"{before} → {after} {placeholder}")
+        else:
+            bad("폴더를 펼쳐도 아무 반응이 없다", f"{before} → {after}")
+
+        # ── 4. the preview dialog ────────────────────────────────────────
+        head("저장 전 미리보기")
+        page.goto(f"{subject}?tab=access", wait_until="networkidle")
+        page.eval_on_selector_all(
+            ".grid tr:not(.bucket-row) .seg input[value=write]",
+            "els => els.length && els[0].click()")
+        page.wait_for_timeout(200)
+        page.click("#savebar button[type=submit]")
+        page.wait_for_timeout(1500)
+        dlg = page.evaluate("""() => {
+            const d = document.querySelector('#confirm');
+            return {open: d.open, rows: d.querySelectorAll('.diff-row').length,
+                    text: (d.textContent || '').replace(/\\s+/g, ' ').trim().slice(0, 90)};
+        }""")
+        if dlg["open"] and dlg["rows"] >= 1:
+            ok("미리보기가 바뀌는 줄을 보여 준다", dlg["text"])
+        else:
+            bad("미리보기가 열리지 않거나 비어 있다", json.dumps(dlg, ensure_ascii=False))
+        page.keyboard.press("Escape")
+
+        # ── 5. one client at a time, remembered ──────────────────────────
+        head("mc / rclone 전환")
+        page.goto(f"{subject}?tab=reach", wait_until="networkidle")
+        shown = page.evaluate("""() => ({
+            mc: [...document.querySelectorAll('[data-tool=mc]')].filter(e => !e.hidden).length,
+            rclone: [...document.querySelectorAll('[data-tool=rclone]')].filter(e => !e.hidden).length })""")
+        if shown["mc"] and not shown["rclone"]:
+            ok("처음에는 mc 명령만 보인다", json.dumps(shown))
+        else:
+            bad("두 클라이언트 명령이 같이 보인다", json.dumps(shown))
+
+        page.click("[data-tool-pick=rclone]")
+        page.wait_for_timeout(200)
+        swapped = page.evaluate("""() => ({
+            mc: [...document.querySelectorAll('[data-tool=mc]')].filter(e => !e.hidden).length,
+            rclone: [...document.querySelectorAll('[data-tool=rclone]')].filter(e => !e.hidden).length })""")
+        if swapped["rclone"] and not swapped["mc"]:
+            ok("rclone으로 바꾸면 rclone 명령만 보인다", json.dumps(swapped))
+        else:
+            bad("전환이 반영되지 않는다", json.dumps(swapped))
+
+        page.reload(wait_until="networkidle")
+        remembered = page.eval_on_selector(
+            "[data-tool-pick=rclone]", "e => e.getAttribute('aria-pressed')")
+        ok("새로고침해도 고른 클라이언트를 기억한다") if remembered == "true" else \
+            bad("새로고침하면 선택이 풀린다", str(remembered))
+
+        # ── 6. every page: overflow, names, ids, contrast ────────────────
+        pages = {
+            "사람 목록": f"{BASE}/people",
+            "그룹 목록": f"{BASE}/people?tab=groups",
+            "폴더 권한": f"{subject}?tab=access",
+            "볼 수 있는 것": f"{subject}?tab=reach",
+            "계정": f"{subject}?tab=account",
+            "사용량": f"{BASE}/usage",
+            "고급": f"{BASE}/advanced",
+            "새로 만들기": f"{BASE}/people/new?kind=user",
+        }
+        widths = [1440, 1280, 900, 620, 390]
+
+        head("가로 넘침 — 어느 폭에서도 옆으로 밀리지 않는다")
+        for name, url in pages.items():
+            spills = []
+            for w in widths:
+                page.set_viewport_size({"width": w, "height": 900})
+                page.goto(url, wait_until="networkidle")
+                over = page.evaluate(
+                    "() => document.documentElement.scrollWidth - window.innerWidth")
+                if over > 1:
+                    culprit = page.evaluate("""() => {
+                        const w = window.innerWidth;
+                        const el = [...document.querySelectorAll('*')]
+                            .find(e => e.getBoundingClientRect().right > w + 1);
+                        return el ? el.tagName + '.' + el.className.toString().slice(0,30) : '?';
+                    }""")
+                    spills.append(f"{w}px +{over} ({culprit})")
+            ok(f"{name}") if not spills else bad(f"{name}", "; ".join(spills))
+        page.set_viewport_size({"width": 1280, "height": 900})
+
+        head("모든 조작 요소에 이름이 있다")
+        for name, url in pages.items():
+            page.goto(url, wait_until="networkidle")
+            unnamed = page.evaluate("""() => {
+                const named = el => {
+                    if (el.getAttribute('aria-label')) return true;
+                    if (el.getAttribute('aria-labelledby')) return true;
+                    if (el.title) return true;
+                    if ((el.textContent || '').trim()) return true;
+                    if (el.id && document.querySelector(`label[for="${CSS.escape(el.id)}"]`)) return true;
+                    if (el.closest('label')) return true;
+                    return false;
+                };
+                return [...document.querySelectorAll('button, a[href], input, select')]
+                    .filter(e => e.type !== 'hidden' && e.offsetParent !== null && !named(e))
+                    .map(e => e.tagName + '.' + e.className.toString().slice(0, 24));
+            }""")
+            ok(f"{name}") if not unnamed else bad(f"{name}", ", ".join(unnamed[:5]))
+
+        head("id 중복 없음 — 라벨이 엉뚱한 칸을 가리키지 않는다")
+        for name, url in pages.items():
+            page.goto(url, wait_until="networkidle")
+            dupes = page.evaluate("""() => {
+                const seen = {}, dup = [];
+                document.querySelectorAll('[id]').forEach(e => {
+                    if (seen[e.id]) dup.push(e.id); else seen[e.id] = 1;
+                });
+                return [...new Set(dup)];
+            }""")
+            ok(f"{name}") if not dupes else bad(f"{name}", ", ".join(dupes[:5]))
+
+        head("글자 대비 — WCAG AA")
+        sel = ("h1, h2, th, td, .lede, .hint, .muted, .pill, .btn, .tabs a, "
+               ".side nav a, .cmd code, .note, .seg label, .crumb, .who, "
+               ".card > header, .cmd-label, .empty, .brand .name, .brand .tag")
+        for name, url in pages.items():
+            page.goto(url, wait_until="networkidle")
+            low = [c for c in page.evaluate(CONTRAST_JS, sel) if c["ratio"] < c["need"]]
+            if not low:
+                ok(f"{name}")
+            else:
+                worst = sorted(low, key=lambda c: c["ratio"])[:3]
+                bad(f"{name}", "; ".join(
+                    f"{c['text']!r} {c['ratio']}:1 (필요 {c['need']})" for c in worst))
+
+        head("브라우저 콘솔과 네트워크")
+        hard = [e for e in errors if "favicon" not in e]
+        ok("콘솔 오류 없음") if not hard else bad("콘솔 오류", "; ".join(hard[:3]))
+        broken = [r for r in requests_failed if "favicon" not in r]
+        ok("실패한 요청 없음") if not broken else bad("요청 실패", "; ".join(broken[:3]))
+
+        head("내부 링크가 모두 살아 있다")
+        page.goto(f"{BASE}/people", wait_until="networkidle")
+        links = set()
+        for name, url in pages.items():
+            page.goto(url, wait_until="networkidle")
+            links |= set(page.eval_on_selector_all(
+                "a[href]",
+                "els => els.map(e => e.getAttribute('href'))"))
+        origin = re.match(r"(https?://[^/]+)", BASE).group(1)
+        internal = sorted(h for h in links if h and h.startswith("/")
+                          and not h.startswith("/minio"))
+        dead = []
+        for href in internal:
+            r = ctx.request.get(origin + href)
+            if r.status >= 400:
+                dead.append(f"{href} → {r.status}")
+        ok(f"내부 링크 {len(internal)}개", "모두 200") if not dead else \
+            bad("끊긴 링크", "; ".join(dead[:5]))
+
+        browser.close()
+    return report()
+
+
+def report() -> int:
+    print("\n" + "─" * 60)
+    if fails:
+        print(f"{R}{len(fails)}개 실패{O} / 검사 {checks}개")
+        for f in fails:
+            print(f"  · {f}")
+        return 1
+    print(f"{G}전부 통과{O} — 검사 {checks}개")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

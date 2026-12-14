@@ -3,30 +3,66 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light">
 <title>{% block title %}접근 관리{% endblock %} · {{ site_name }}</title>
 <link rel="stylesheet" href="{{ base }}/static/app.css">
 </head>
 <body>
+{% import "_icons.html" as i %}
 <div class="shell">
   <aside class="side">
-    <div class="brand">{{ site_name }}<span>접근 관리</span></div>
+    <div class="brand">
+      <div class="mark">BIDAS</div>
+      <div class="name"><b>접근</b> 관리</div>
+      <div class="tag">{{ site_name }}</div>
+    </div>
+
     {% if session %}
-    <nav>
-      <a href="{{ base }}/people" {% if nav == 'people' %}aria-current="page"{% endif %}>사람과 그룹</a>
-      <a href="{{ base }}/usage" {% if nav == 'usage' %}aria-current="page"{% endif %}>사용량</a>
-      <a href="{{ base }}/advanced" {% if nav == 'advanced' %}aria-current="page"{% endif %}>고급</a>
-    </nav>
+    <div class="group">
+      <div class="group-label">권한</div>
+      <nav>
+        <a href="{{ base }}/people" {% if nav == 'people' %}aria-current="page"{% endif %}>
+          {{ i.icon('people') }}사람과 그룹</a>
+        <a href="{{ base }}/usage" {% if nav == 'usage' %}aria-current="page"{% endif %}>
+          {{ i.icon('chart') }}사용량</a>
+        <a href="{{ base }}/advanced" {% if nav == 'advanced' %}aria-current="page"{% endif %}>
+          {{ i.icon('sliders') }}고급</a>
+      </nav>
+    </div>
+
+    {% if console %}
+    {#  The console is the other half of the same job. Linking into it here is
+        what makes this screen read as a section of it rather than a separate
+        tool that happens to share a login.  #}
+    <div class="group">
+      <div class="group-label">오브젝트 저장소</div>
+      <nav>
+        <a href="{{ console }}/browser">{{ i.icon('bucket') }}파일 탐색{{ i.icon('external', 'ext') }}</a>
+        <a href="{{ console }}/buckets">{{ i.icon('folder') }}버킷{{ i.icon('external', 'ext') }}</a>
+        <a href="{{ console }}/access/policies">{{ i.icon('shield') }}정책{{ i.icon('external', 'ext') }}</a>
+      </nav>
+    </div>
+    {% endif %}
+
     <footer>
-      <div class="who">{{ session.access_key }}<br>{{ session.endpoint }}</div>
+      <div class="who"><b>{{ session.access_key }}</b>{{ session.endpoint }}</div>
       <form method="post" action="{{ base }}/logout">
-        <button class="btn small" type="submit">로그아웃</button>
+        <button class="btn-out" type="submit">{{ i.icon('exit') }}<span>로그아웃</span></button>
       </form>
     </footer>
     {% endif %}
   </aside>
+
   <main class="main">
+    <div class="topbar">
+      <div style="min-width:0">
+        {% block crumb %}{% endblock %}
+        <h1>{% block heading %}{{ self.title() }}{% endblock %}</h1>
+      </div>
+      <div class="acts">{% block acts %}{% endblock %}</div>
+    </div>
     <div class="wrap">
-      {% if flash %}<div class="flash {{ 'bad' if '못' in flash else '' }}">{{ flash }}</div>{% endif %}
+      {% if flash %}<div class="flash {{ 'bad' if '못' in flash or '없습니다' in flash else '' }}">{{ flash }}</div>{% endif %}
       {% block body %}{% endblock %}
     </div>
   </main>

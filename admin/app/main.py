@@ -38,6 +38,10 @@ DEFAULT_SECURE = os.environ.get("MINIO_SECURE", "false").lower() == "true"
 #: What people type into `mc alias set` -- the public address, not ours.
 S3_PUBLIC = os.environ.get("S3_PUBLIC_ENDPOINT", "https://bidas.kaist.ac.kr")
 SITE_NAME = os.environ.get("ADMIN_SITE_NAME", "BIDAS")
+#: Where the MinIO console sits on the same host. The sidebar links into it so
+#: the two read as one product -- this screen is the access section of the
+#: console, not a separate tool. Set to "" to drop those links entirely.
+CONSOLE_PATH = os.environ.get("CONSOLE_PATH", "/minio").rstrip("/")
 
 HERE = os.path.dirname(__file__)
 # No root_path: the proxy strips the prefix, so every route here really is at
@@ -170,6 +174,7 @@ def page(request: Request, name: str, **ctx) -> HTMLResponse:
         {
             "base": BASE_PATH,
             "site_name": SITE_NAME,
+            "console": CONSOLE_PATH,
             "s3_public": S3_PUBLIC,
             "session": session,
             "flash": flash,
@@ -177,7 +182,7 @@ def page(request: Request, name: str, **ctx) -> HTMLResponse:
             "field_name": field_name,
             "browse_field": browse_field,
             "quote": quote,
-            "LEVELS": ((NONE, "없음"), (READ, "읽기"), (WRITE, "읽기+쓰기")),
+            "LEVELS": ((NONE, "없음"), (READ, "읽기"), (WRITE, "쓰기")),
             **ctx,
         },
     )
@@ -261,24 +266,45 @@ def people(request: Request, tab: str = "users"):
     )
 
 
-def _summary(spec: AccessSpec, inherited: list[AccessSpec] | None = None) -> str:
+@dataclass
+class Summary:
+    """What one person's access adds up to, for the list page.
+
+    Kept structured rather than pre-joined into a sentence so the template can
+    give write and group-derived access their own badges -- the two things a
+    reader scanning the list is actually looking for."""
+
+    buckets: int = 0
+    folders: int = 0
+    write: bool = False
+    from_group: bool = False
+    group_only: bool = False
+
+    @property
+    def empty(self) -> bool:
+        return not (self.buckets or self.folders)
+
+    @property
+    def scope(self) -> str:
+        bits = []
+        if self.buckets:
+            bits.append(f"버킷 {self.buckets}개 전체")
+        if self.folders:
+            bits.append(f"폴더 {self.folders}개")
+        return " · ".join(bits)
+
+
+def _summary(spec: AccessSpec, inherited: list[AccessSpec] | None = None) -> Summary:
     grants = list(spec.grants)
     from_group = [g for other in (inherited or []) for g in other.grants]
-    if not grants and not from_group:
-        return "접근 권한 없음"
     everything = grants + from_group
-    whole = [g for g in everything if g.whole_bucket]
-    folders = [g for g in everything if not g.whole_bucket]
-    bits = []
-    if whole:
-        bits.append(f"버킷 {len(whole)}개 전체")
-    if folders:
-        bits.append(f"폴더 {len(folders)}개")
-    if any(g.level == WRITE for g in everything):
-        bits.append("쓰기 포함")
-    if from_group:
-        bits.append("그룹 포함" if grants else "그룹에서만")
-    return " · ".join(bits)
+    return Summary(
+        buckets=sum(1 for g in everything if g.whole_bucket),
+        folders=sum(1 for g in everything if not g.whole_bucket),
+        write=any(g.level == WRITE for g in everything),
+        from_group=bool(from_group),
+        group_only=bool(from_group and not grants),
+    )
 
 
 @app.get("/people/{kind}/{name}", response_class=HTMLResponse)

@@ -62,9 +62,23 @@ class Manager:
         out = {}
         for block in re.split(r"(?=<tr )", html):
             path = re.search(r'data-path="([^"]*)"', block)
+            if not path:
+                continue
+            bucket_, _, prefix_ = path.group(1).partition("/")
+            raw = json.dumps([bucket_, prefix_], ensure_ascii=False).encode()
+            derived = "g:" + base64.urlsafe_b64encode(raw).decode().rstrip("=")
+            # A row whose ancestor already grants write carries no control at
+            # all -- there is nothing left to raise it to -- so the name is
+            # derived from the path. Where the app does render a control, its
+            # name must agree, which is the encoding cross-check this started
+            # out as.
             fld = re.search(r'name="(g:[^"]+)"', block)
-            if path and fld:
-                out[path.group(1)] = fld.group(1)
+            if fld:
+                assert fld.group(1) == derived, (
+                    f"{path.group(1)}: app calls this {fld.group(1)}, "
+                    f"the path encodes to {derived}"
+                )
+            out[path.group(1)] = derived
         return out
 
     def field_for(self, kind: str, name: str, bucket: str, prefix: str) -> str:

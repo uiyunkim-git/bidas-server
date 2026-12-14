@@ -1,40 +1,83 @@
+{% import "_icons.html" as i %}
+
+{#  The three-state control.
+
+    At rest only the chosen word is dark, so a column of twenty rows reads as
+    one word each rather than three.
+
+    A row that has a level only because an ancestor granted one is NOT offered
+    "없음": the policy model is additive and has no Deny, so access cannot be
+    taken away further down the tree. Offering the choice would be a lie. Such
+    a row can only be raised, and a row already inheriting write can do nothing
+    at all, so it gets a badge and no control.                                #}
 {% macro seg(node) %}
-  {# A row that only has a level because an ancestor granted one has *no* own
-     grant, so nothing in its control is selected. Checking "없음" there would
-     read as "this person cannot get in", which would be a lie. #}
-  {% set own = '' if (node.level == 'none' and node.inherited) else node.level %}
-  <span class="seg{{ ' inherited' if not own and node.inherited else '' }}">
-    {% for value, label in LEVELS %}
-      {% set rid = node.field ~ '-' ~ value %}
-      <input type="radio" id="{{ rid }}" name="{{ node.field }}" value="{{ value }}"
-             {% if own == value %}checked{% endif %}>
-      <label for="{{ rid }}">{{ label }}</label>
-    {% endfor %}
-  </span>
+  {%- set inh = node.inherited -%}
+  {%- if inh and inh.level == 'write' -%}
+    <span class="pill write dashed" title="상위 {{ inh.label }} 에서 읽기+쓰기를 받았습니다. 여기서 더 줄 것이 없습니다.">상속 읽기+쓰기</span>
+  {%- else -%}
+    {%- if inh -%}
+      {%- set own = 'write' if node.level == 'write' else 'none' -%}
+      {%- set choices = [('none', '상속 읽기'), ('write', '쓰기')] -%}
+    {%- else -%}
+      {%- set own = node.level -%}
+      {%- set choices = LEVELS -%}
+    {%- endif -%}
+    <span class="seg{{ ' from-parent' if inh else '' }}" role="radiogroup"
+          aria-label="{{ node.bucket }}/{{ node.prefix }} 권한"
+          {% if inh %}title="상위 {{ inh.label }} 에서 읽기를 받았습니다. 여기서 줄일 수는 없고 쓰기만 더할 수 있습니다."{% endif %}>
+      {%- for value, label in choices %}
+        {%- set rid = node.field ~ '-' ~ value %}
+        <input type="radio" id="{{ rid }}" name="{{ node.field }}" value="{{ value }}"
+               {% if own == value %}checked{% endif %}>
+        <label for="{{ rid }}">{{ label }}</label>
+      {%- endfor %}
+    </span>
+  {%- endif -%}
 {% endmacro %}
 
 {% macro row(node, kind, name, base) %}
 <tr data-path="{{ node.bucket }}/{{ node.prefix }}" data-depth="{{ node.depth }}"
     {% if not node.prefix %}class="bucket-row"{% endif %}>
-  <td class="name" style="padding-left:{{ 12 + node.depth * 18 }}px">
-    <span class="folder">
+  <td class="name">
+    <div class="node">
+      {%- for _ in range(node.depth) %}<span class="indent"></span>{% endfor -%}
       <a class="twisty" role="button" aria-expanded="{{ 'true' if node.loaded else 'false' }}"
          href="{{ base }}/people/{{ kind }}/{{ name }}?expand={{ node.bucket }}/{{ node.prefix }}"
          data-load="{{ base }}/tree/{{ kind }}/{{ name }}?bucket={{ node.bucket }}&amp;prefix={{ node.prefix }}"
-         title="하위 폴더 보기"><span class="chev">▶</span></a>
-      <span class="label">{{ node.label }}{% if node.prefix %}/{% endif %}</span>
-    </span>
+         aria-label="{{ node.label }} 안의 폴더 보기">{{ i.icon('chevron') }}</a>
+      {{ i.icon('bucket' if not node.prefix else 'folder', 'ico') }}
+      <span class="label">{{ node.label }}{% if node.prefix %}<span class="dim">/</span>{% endif %}</span>
+    </div>
   </td>
-  <td class="control right">
-    {% if node.inherited and node.level == 'none' %}
-      <span class="pill {{ node.inherited.level }}"
-            title="상위 {{ node.inherited.label }} 에서 받은 권한입니다. 여기서 줄일 수는 없습니다.">
-        상속 {{ '읽기+쓰기' if node.inherited.level == 'write' else '읽기' }}</span>
-    {% endif %}
-    {{ seg(node) }}
-  </td>
+  <td class="control">{{ seg(node) }}</td>
 </tr>
 {% if node.children %}
   {% for kid in node.children %}{{ row(kid, kind, name, base) }}{% endfor %}
 {% endif %}
+{% endmacro %}
+
+{#  One command with a copy button. `tool` tags it so the mc/rclone switch can
+    show one client at a time instead of both.                               #}
+{% macro cmd(text, tool='') %}
+<div class="cmd"{% if tool %} data-tool="{{ tool }}"{% endif %}>
+  <code>{{ text }}</code>
+  <button class="copy" type="button" data-copy aria-label="복사">{{ i.icon('copy') }}</button>
+</div>
+{% endmacro %}
+
+{% macro level_pill(level) -%}
+<span class="pill {{ level }}">{{ '읽기+쓰기' if level == 'write' else '읽기' }}</span>
+{%- endmacro %}
+
+{#  The access column on the people list: numbers stay quiet, the two things a
+    reader scans for -- write access, and access that comes from a group --
+    get a badge.                                                              #}
+{% macro summary(s) %}
+  {%- if s.empty -%}
+    <span class="muted">접근 권한 없음</span>
+  {%- else -%}
+    <span class="muted">{{ s.scope }}</span>
+    {% if s.write %}<span class="pill write">쓰기</span>{% endif %}
+    {% if s.from_group %}<span class="pill off">{{ '그룹에서만' if s.group_only else '그룹 포함' }}</span>{% endif %}
+  {%- endif -%}
 {% endmacro %}

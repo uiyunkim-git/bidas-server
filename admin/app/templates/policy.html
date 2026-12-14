@@ -1,10 +1,20 @@
 {% extends "base.html" %}
+{% import "_icons.html" as i %}
 {% set nav = 'people' %}
 {% block title %}{{ subject.name }} 정책{% endblock %}
+{% block crumb %}
+<div class="crumb"><a href="{{ base }}/people">사람과 그룹</a> {{ i.icon('chevron') }}
+  <a href="{{ base }}/people/{{ subject.kind }}/{{ quote(subject.name) }}">{{ subject.name }}</a></div>
+{% endblock %}
+{% block heading %}{{ subject.name }}의 MinIO 정책
+  <span class="sub">폴더 설정에서 자동으로 만든 문서입니다</span>{% endblock %}
+{% block acts %}
+  <a class="btn" href="{{ base }}/people/{{ subject.kind }}/{{ quote(subject.name) }}">돌아가기</a>
+{% endblock %}
 {% block body %}
-<h1>{{ subject.name }}의 MinIO 정책</h1>
-<p class="lede">이 도구가 폴더 설정에서 자동으로 만든 문서입니다. 직접 고칠 필요는 없습니다.</p>
-<div class="card">{% if doc %}<pre class="doc">{{ doc }}</pre>
-  {% else %}<div class="body muted">아직 권한이 없어 정책이 없습니다.</div>{% endif %}</div>
-<div class="actions"><a class="btn" href="{{ base }}/people/{{ subject.kind }}/{{ quote(subject.name) }}">돌아가기</a></div>
+<div class="card">
+  {% if doc %}<pre class="doc">{{ doc }}</pre>
+  {% else %}<div class="empty"><strong>아직 권한이 없어 정책이 없습니다</strong>
+    ‘폴더 권한’ 탭에서 폴더를 고르면 여기에 문서가 생깁니다.</div>{% endif %}
+</div>
 {% endblock %}

@@ -47,6 +47,7 @@ services:
       ADMIN_BASE_PATH: ${BIDAS_MANAGE_PATH:-/manage}
       S3_PUBLIC_ENDPOINT: ${S3_PUBLIC_ENDPOINT:-http://localhost:14550}
       ADMIN_SITE_NAME: ${ADMIN_SITE_NAME:-BIDAS (테스트)}
+      CONSOLE_PATH: /minio
     networks: [bidas]
 
   console:

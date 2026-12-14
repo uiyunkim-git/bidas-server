@@ -1,27 +1,31 @@
-<form method="dialog" class="diff">
-  <h2 style="margin-top:0">이렇게 바뀝니다</h2>
-  {% if changes %}
-  <table>
-    <tr><th>경로</th><th>전</th><th>후</th></tr>
-    {% for c in changes %}
-    <tr>
-      <td class="mono">{{ c.path }}{% if c.kind == 'browse' %} <span class="muted">(폴더 이름 공개)</span>{% endif %}</td>
-      <td><span class="pill {{ c.before if c.before in ['read','write'] else 'none' }}">
-        {{ {'read':'읽기','write':'읽기+쓰기','none':'없음'}.get(c.before, c.before) }}</span></td>
-      <td><span class="pill {{ c.after if c.after in ['read','write'] else 'none' }}">
-        {{ {'read':'읽기','write':'읽기+쓰기','none':'없음'}.get(c.after, c.after) }}</span></td>
-    </tr>
-    {% endfor %}
-  </table>
-  {% if after.browsable %}
-  <div class="note" style="margin-top:12px">{{ after.browsable|join(', ') }} 버킷은 폴더 이름 공개가 켜져 있습니다.
-    이 사람은 그 버킷 안 모든 파일 이름을 볼 수 있게 됩니다.</div>
-  {% endif %}
-  {% else %}
-  <p class="muted">바뀌는 것이 없습니다.</p>
-  {% endif %}
-  <div class="actions">
+{% import "_icons.html" as i %}
+{% set names = {'read': '읽기', 'write': '읽기+쓰기', 'none': '없음'} %}
+<form method="dialog">
+  <div class="dlg-head">
+    <h2>{% if changes %}{{ changes|length }}곳이 바뀝니다{% else %}바뀌는 것이 없습니다{% endif %}</h2>
+    <p>{% if changes %}저장하면 MinIO 정책이 바로 교체되고 즉시 적용됩니다.
+       {%- else %}고른 내용이 지금 설정과 같습니다.{% endif %}</p>
+  </div>
+  <div class="dlg-body">
+    {% if changes %}
+    <div class="diff">
+      {% for c in changes %}
+      <div class="diff-row">
+        <span class="path">{{ c.path }}{% if c.kind == 'browse' %} <span class="muted">(폴더 이름 공개)</span>{% endif %}</span>
+        <span class="pill {{ c.before if c.before in ['read','write'] else 'none' }}">{{ names.get(c.before, c.before) }}</span>
+        <span class="arrow">{{ i.icon('arrow') }}</span>
+        <span class="pill {{ c.after if c.after in ['read','write'] else 'none' }}">{{ names.get(c.after, c.after) }}</span>
+      </div>
+      {% endfor %}
+    </div>
+    {% if after.browsable %}
+    <div class="note warn" style="margin-top:14px"><b>{{ after.browsable|join(', ') }}</b> 버킷은 폴더 이름 공개가
+      켜져 있습니다. 이 사람은 그 버킷 안 <b>모든 파일 이름</b>을 볼 수 있게 됩니다.</div>
+    {% endif %}
+    {% endif %}
+  </div>
+  <div class="dlg-foot">
+    <button class="btn ghost" type="submit" value="cancel">돌아가기</button>
     <button class="btn primary" type="button" data-confirm {% if not changes %}disabled{% endif %}>저장</button>
-    <button class="btn" type="submit" value="cancel">돌아가기</button>
   </div>
 </form>

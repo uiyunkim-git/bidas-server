@@ -1,4 +1,45 @@
+{% import "_icons.html" as i %}
 {% if subject.kind == 'user' %}
+
+<div class="card">
+  <header>접근 키 <span class="sub">스크립트·파이프라인에서 쓰는 자격 증명</span></header>
+  <table class="rows">
+    {% if keys %}
+    <thead><tr><th>키</th><th>설명</th><th>만료</th><th></th></tr></thead>
+    <tbody>
+      {% for k in keys %}
+      <tr>
+        <td class="mono">{{ k.accessKey }}</td>
+        <td class="muted">{{ k.name or '—' }}</td>
+        <td class="muted">{{ k.expiration if k.expiration and not k.expiration.startswith('1970') else '없음' }}</td>
+        <td class="right">
+          <form method="post" action="{{ base }}/people/user/{{ quote(subject.name) }}/keys/{{ quote(k.accessKey) }}/delete">
+            <input type="hidden" name="csrf" value="{{ csrf }}">
+            <button class="btn small danger" type="submit">삭제</button>
+          </form>
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+    {% else %}
+    <tbody><tr><td><div class="empty"><strong>발급된 키가 없습니다</strong>
+      비밀번호를 공유하는 대신 키를 발급해 주세요.</div></td></tr></tbody>
+    {% endif %}
+  </table>
+  <div class="body">
+    <form method="post" action="{{ base }}/people/user/{{ quote(subject.name) }}/keys">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <label class="field"><span>새 접근 키 설명 (선택)</span>
+        <input type="text" name="label" placeholder="예: 분석 파이프라인">
+        <div class="hint">키는 이 사람과 똑같은 폴더 권한만 갖습니다. 비밀번호와 달리 언제든 이 화면에서 끊을 수 있습니다.</div>
+      </label>
+      <div class="btn-row" style="margin-top:12px">
+        <button class="btn primary" type="submit">{{ i.icon('key') }}접근 키 만들기</button>
+      </div>
+    </form>
+  </div>
+</div>
+
 <div class="card">
   <header>비밀번호</header>
   <div class="body">
@@ -8,58 +49,31 @@
         <input type="text" name="password" minlength="8" maxlength="40" required>
         <div class="hint">8~40자. 바꾸면 이 사람의 기존 로그인은 끊깁니다. 이미 발급한 접근 키는 그대로 쓸 수 있습니다.</div>
       </label>
-      <button class="btn" type="submit">비밀번호 바꾸기</button>
+      <div class="btn-row" style="margin-top:12px">
+        <button class="btn" type="submit">비밀번호 바꾸기</button>
+      </div>
     </form>
   </div>
 </div>
 
 <div class="card">
-  <header>계정 상태</header>
+  <header>계정 상태
+    {% if subject.enabled %}<span class="pill ok">사용 중</span>{% else %}<span class="pill bad">잠김</span>{% endif %}
+  </header>
   <div class="body">
-    <p class="muted">지금: {% if subject.enabled %}<span class="pill read">사용 중</span>{% else %}<span class="pill off">잠김</span>{% endif %}</p>
     <form method="post" action="{{ base }}/people/user/{{ quote(subject.name) }}/status">
       <input type="hidden" name="csrf" value="{{ csrf }}">
       <input type="hidden" name="enable" value="{{ '0' if subject.enabled else '1' }}">
       <button class="btn {{ 'danger' if subject.enabled else '' }}" type="submit">
         {{ '계정 잠그기' if subject.enabled else '계정 풀기' }}</button>
-      <div class="hint">잠그면 로그인도 접근 키도 즉시 막힙니다. 권한 설정은 그대로 남습니다.</div>
-    </form>
-  </div>
-</div>
-
-<div class="card">
-  <header>접근 키<span class="muted">스크립트·파이프라인용</span></header>
-  <table>
-    <tr><th>키</th><th>만료</th><th></th></tr>
-    {% for k in keys %}
-    <tr>
-      <td class="mono">{{ k.accessKey }}{% if k.name %} <span class="muted">{{ k.name }}</span>{% endif %}</td>
-      <td class="muted">{{ k.expiration if k.expiration and not k.expiration.startswith('1970') else '없음' }}</td>
-      <td class="right">
-        <form method="post" action="{{ base }}/people/user/{{ quote(subject.name) }}/keys/{{ quote(k.accessKey) }}/delete">
-          <input type="hidden" name="csrf" value="{{ csrf }}">
-          <button class="btn small danger" type="submit">삭제</button>
-        </form>
-      </td>
-    </tr>
-    {% else %}
-    <tr><td colspan="3" class="muted">발급된 키가 없습니다.</td></tr>
-    {% endfor %}
-  </table>
-  <div class="body">
-    <form method="post" action="{{ base }}/people/user/{{ quote(subject.name) }}/keys">
-      <input type="hidden" name="csrf" value="{{ csrf }}">
-      <label class="field"><span>새 접근 키 이름 (선택)</span>
-        <input type="text" name="label" placeholder="예: 분석 파이프라인">
-        <div class="hint">키는 이 사람과 똑같은 폴더 권한만 갖습니다. 비밀번호를 공유하는 대신 쓰세요.</div></label>
-      <button class="btn" type="submit">접근 키 만들기</button>
+      <div class="hint">잠그면 로그인도 접근 키도 즉시 막힙니다. 폴더 권한 설정은 그대로 남아 있어서 풀면 바로 복구됩니다.</div>
     </form>
   </div>
 </div>
 
 {% else %}
 <div class="card">
-  <header>구성원</header>
+  <header>구성원 <span class="sub">그룹 권한은 각자의 개인 권한에 더해집니다</span></header>
   <div class="body">
     <form method="post" action="{{ base }}/people/group/{{ quote(subject.name) }}/members">
       <input type="hidden" name="csrf" value="{{ csrf }}">
@@ -69,8 +83,11 @@
           <option value="{{ u }}" {% if u in subject.members %}selected{% endif %}>{{ u }}</option>
           {% endfor %}
         </select>
-        <div class="hint">여러 명은 Ctrl(⌘)을 누른 채 고르세요. 그룹 권한은 각자의 개인 권한에 더해집니다.</div></label>
-      <button class="btn" type="submit">구성원 저장</button>
+        <div class="hint">여러 명은 Ctrl(⌘)을 누른 채 고르세요.</div>
+      </label>
+      <div class="btn-row" style="margin-top:12px">
+        <button class="btn primary" type="submit">구성원 저장</button>
+      </div>
     </form>
   </div>
 </div>
