@@ -121,6 +121,9 @@ services:
     image: bidas-static:local
     container_name: bidas-static
     restart: unless-stopped
+    environment:
+      # The admin link injected into every page of the site.
+      BIDAS_ADMIN_PATH: ${BIDAS_ADMIN_PATH:-/admin}
     volumes:
       - ./web:/srv/web:ro
       - ./overlay:/srv/overlay:ro

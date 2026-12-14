@@ -65,6 +65,9 @@ services:
       context: ./static
     image: bidas-static:local
     container_name: bidas-test-static
+    environment:
+      # The admin link injected into every page of the site.
+      BIDAS_ADMIN_PATH: ${BIDAS_ADMIN_PATH:-/admin}
     volumes:
       # Bind mounts are resolved by the Docker daemon, which may not see this
       # checkout at the same path the compose file lives at (a dev container

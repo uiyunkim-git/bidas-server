@@ -897,6 +897,28 @@ def main() -> int:
         failures.append("‘볼 수 있는 것’ 화면이 실제 권한과 다르다")
         print(f"  {RED}✗{OFF} 화면 내용이 권한과 다르다")
 
+    print(f"\n웹사이트의 모든 쪽에서 관리 화면으로 들어갈 수 있다")
+    #  The menu is repeated in every page of the site, and most of those pages
+    #  are not in this repository, so the link is injected into the response.
+    #  It was on the home page only for a while, which is what this catches.
+    origin = re.match(r"https?://[^/]+", MANAGE).group(0)
+    for path in ("/", "/manual.html", "/upload.html"):
+        checks += 1
+        try:
+            body = requests.get(origin + path, timeout=30).text
+        except Exception as exc:
+            failures.append(f"{path} 를 받지 못했다: {exc}")
+            print(f"  {RED}✗{OFF} {path}  받지 못했다")
+            continue
+        if f'href="{MANAGE_PATH}/"' in body and body.count("<div") == body.count("</div>"):
+            print(f"  {GREEN}✓{OFF} {path}  링크 있음 · div 균형 맞음")
+        elif f'href="{MANAGE_PATH}/"' not in body:
+            failures.append(f"{path} 에 관리 화면 링크가 없다")
+            print(f"  {RED}✗{OFF} {path}  링크 없음")
+        else:
+            failures.append(f"{path} 의 div 짝이 맞지 않는다")
+            print(f"  {RED}✗{OFF} {path}  div 짝이 맞지 않는다")
+
     print("\n" + "─" * 60)
     if failures:
         print(f"{RED}{len(failures)}개 실패{OFF} / 검사 {checks}개")
