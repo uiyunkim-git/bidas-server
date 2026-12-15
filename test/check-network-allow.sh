@@ -42,6 +42,7 @@ probe "사람 목록"          "$MP/people"         "203.0.113.9" 403
 probe "폴더 목록 API"      "$MP/tree/user/x"    "203.0.113.9" 403
 probe "허용 대역 안 로그인" "$MP/login"          "10.1.2.3"    200
 probe "웹사이트는 그대로"   "/"                  "203.0.113.9" 200
+probe "MinIO 콘솔은 밖에서도"  "/minio/login"       "203.0.113.9" 200
 
 if [ "$fails" -ne 0 ]; then
     echo "  $fails 개 실패"

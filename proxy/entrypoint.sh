@@ -123,8 +123,9 @@ frontend front
     acl is_admin_sub path_beg ${ADMIN_PATH}/
     acl admin_area path ${ADMIN_PATH}
     acl admin_area path_beg ${ADMIN_PATH}/
-    acl admin_area path /minio
-    acl admin_area path_beg /minio/
+    # /minio/ is deliberately NOT in admin_area: it is MinIO's own console,
+    # which every user (on campus or not) signs in to. a3c45ec restricted it
+    # while it briefly served the admin console; that was undone.
     acl admin_has_xff req.hdr(X-Forwarded-For) -m found
 MANAGE_ACL_PLACEHOLDER
     acl admin_xff_ok  req.hdr_ip(X-Forwarded-For,-1) ${ADMIN_ALLOW}
