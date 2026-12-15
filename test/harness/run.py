@@ -573,6 +573,58 @@ def main() -> int:
             failures.append(f"잠근 계정 / {client.name}: {desc}")
     mgr.set_status(member, True)
 
+    print(f"\n사용자가 자기 비밀번호를 바꾼다 — 관리자 로그인 없이")
+    anon = requests.Session()   # no admin cookie: an ordinary person
+
+    def change(name, cur, new, new2=None):
+        return anon.post(f"{MANAGE}/password", data={
+            "user": name, "current_password": cur,
+            "new_password": new, "new_password2": new if new2 is None else new2,
+        }, timeout=30).text
+
+    new_pw = "changed-by-self-98765"
+    bare = "perm-test-bare"
+    mgr.new_user(bare)
+    mgr.set_status(bare, True)
+    page_ok = anon.get(f"{MANAGE}/password", timeout=30)
+    results = [
+        ("로그인 없이 페이지가 열린다",
+         page_ok.status_code == 200 and 'name="current_password"' in page_ok.text),
+        ("지금 비밀번호가 틀리면 거절",
+         "맞지 않습니다" in change(member, "wrong-password-000", new_pw)),
+        ("새 비밀번호 두 칸이 다르면 거절",
+         "서로 다릅니다" in change(member, PW, new_pw, new_pw + "x")),
+        ("너무 짧으면 거절", "자여야 합니다" in change(member, PW, "short")),
+        ("거절된 뒤에도 원래 비밀번호는 그대로", Mc(Who(member, PW)).get(NEURO, SAMPLE)),
+        ("발급받은 접근 키로는 계정 비밀번호를 못 바꾼다",
+         "접근 키로는 바꿀 수 없습니다" in change(ak, sk, new_pw) and Mc(Who(ak, sk)).get(NEURO, SAMPLE)),
+        ("권한이 하나도 없는 계정은 MinIO가 막고, 그렇게 알려 준다",
+         "권한이 하나도 없어서" in change(bare, PW, new_pw)),
+        ("맞게 넣으면 바뀐다", "비밀번호를 바꿨습니다" in change(member, PW, new_pw)),
+    ]
+    time.sleep(0.4)
+    after = Mc(Who(member, new_pw))
+    results += [
+        ("새 비밀번호로 된다 — 본인 권한 유지", after.get(NEURO, SAMPLE)),
+        ("그룹에서 받은 권한도 유지", after.get(ARRAY, "STG/sample_001.fastq.gz")),
+        ("권한이 늘지 않는다", not after.get(NEURO, OTHER)),
+        ("예전 비밀번호는 더 이상 안 된다", not Mc(Who(member, PW)).get(NEURO, SAMPLE)),
+    ]
+    #  Five wrong guesses close the page to that name, even for the right one.
+    for _ in range(5):
+        change(user, "wrong-password-000", new_pw)
+    results.append(("다섯 번 틀리면 잠시 막힌다",
+                    "잠시 막아 두었습니다" in change(user, PW, new_pw)))
+    results.append(("막힌 동안 비밀번호는 그대로", NEURO in Mc(Who(user, PW)).list_buckets()))
+    for desc, ok in results:
+        checks += 1
+        print(f"  {GREEN + '✓' + OFF if ok else RED + '✗' + OFF} {desc}")
+        if not ok:
+            failures.append(f"비밀번호 변경: {desc}")
+    #  Back to the shared one: later sections sign in as this member.
+    change(member, new_pw, PW)
+    time.sleep(0.4)
+
     print(f"\n파일 관리 — 브라우저가 MinIO와 직접 주고받는다")
     BK, PX = NEURO, "qa-files/"
     origin = re.match(r"(https?://[^/]+)", MANAGE).group(1)

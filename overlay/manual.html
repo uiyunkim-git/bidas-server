@@ -91,6 +91,11 @@ rclone copy bidas:array-collection/assay/region/sample.bam . -P   # download one
                         but is slower from outside Korea.</dd>
                     <dt><code>rclone: command not found</code> after installing on Windows</dt>
                     <dd>Close PowerShell and open a new window.</dd>
+                    <dt>Changing your password</dt>
+                    <dd>Open <a href="/admin/password">bidas.kaist.ac.kr/admin/password</a> (from the KAIST
+                        network only), then update rclone:
+                        <code>rclone config update bidas secret_access_key NEWPASSWORD</code>.
+                        Forgot it? Ask KAIST-BISL to set a new one.</dd>
                 </dl>
 
                 <p class="text-muted"><small>Other S3 tools (AWS CLI, boto3, Cyberduck) also work: endpoint

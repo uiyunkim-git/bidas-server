@@ -119,6 +119,9 @@ def main() -> None:
             print(f"{tag}:")
             page.goto(f"{MANAGE}/login", wait_until="networkidle")
             shot("1-login")
+            page.goto(f"{MANAGE}/password", wait_until="networkidle")
+            shot("1b-password")
+            page.goto(f"{MANAGE}/login", wait_until="networkidle")
 
             page.fill('input[name="access_key"]', USER)
             page.fill('input[name="secret_key"]', PASS)

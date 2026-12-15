@@ -12,6 +12,7 @@ import base64
 import html
 import json
 import os
+import time
 from dataclasses import dataclass, field
 from urllib.parse import quote
 
@@ -36,7 +37,7 @@ from .policy import (
     build_policy,
     normalise_prefix,
 )
-from .store import Store, StoreError, Subject
+from .store import PASSWORD_LEN, Store, StoreError, Subject, change_own_password
 
 #: One word per level, for every screen in the app. Two names for the same
 #: thing is exactly what this dictionary exists to prevent -- the words say
@@ -255,6 +256,69 @@ def logout(request: Request):
     resp = RedirectResponse(f"{BASE_PATH}/login", status_code=303)
     resp.delete_cookie(COOKIE, path=BASE_PATH or "/")
     return resp
+
+
+# ── a person's own password ──────────────────────────────────────────────
+#  No sign-in and no admin keys: the change is signed with the person's own
+#  current password, which is all MinIO asks for (see change_own_password).
+#  It sits under the admin prefix only because that is what the proxy
+#  routes here, and the same network rule as the console applies to it.
+#
+#  Failures are counted per account name, not per address: behind two
+#  proxies the address is the proxy's. Five wrong guesses close this page to
+#  that name for a quarter of an hour; the S3 API itself is untouched.
+PW_TRIES, PW_WINDOW = 5, 15 * 60
+_pw_fails: dict[str, list[float]] = {}
+
+
+def _pw_blocked(user: str) -> bool:
+    now = time.time()
+    recent = [t for t in _pw_fails.get(user, []) if now - t < PW_WINDOW]
+    _pw_fails[user] = recent
+    return len(recent) >= PW_TRIES
+
+
+def _pw_page(request: Request, **ctx) -> HTMLResponse:
+    ctx.setdefault("error", None)
+    ctx.setdefault("done", None)
+    ctx.setdefault("user", "")
+    return page(request, "password.html", pw_len=PASSWORD_LEN, **ctx)
+
+
+@app.get("/password", response_class=HTMLResponse)
+def password_form(request: Request, user: str = ""):
+    return _pw_page(request, user=user.strip()[:64])
+
+
+@app.post("/password", response_class=HTMLResponse)
+def password_change(
+    request: Request,
+    user: str = Form(...),
+    current_password: str = Form(...),
+    new_password: str = Form(...),
+    new_password2: str = Form(...),
+):
+    user = user.strip()
+    lo, hi = PASSWORD_LEN
+    error = None
+    if _pw_blocked(user):
+        error = "비밀번호를 여러 번 틀려서 잠시 막아 두었습니다. 15분 뒤에 다시 해 주세요."
+    elif new_password != new_password2:
+        error = "새 비밀번호 두 칸이 서로 다릅니다."
+    elif not lo <= len(new_password) <= hi:
+        error = f"새 비밀번호는 {lo}–{hi}자여야 합니다."
+    elif new_password == current_password:
+        error = "새 비밀번호가 지금 비밀번호와 같습니다."
+    else:
+        try:
+            change_own_password(DEFAULT_ENDPOINT, DEFAULT_SECURE, user, current_password, new_password)
+        except StoreError as exc:
+            _pw_fails.setdefault(user, []).append(time.time())
+            error = str(exc)
+    if error:
+        return _pw_page(request, user=user, error=error)
+    _pw_fails.pop(user, None)
+    return _pw_page(request, user=user, done=True)
 
 
 # ── people ───────────────────────────────────────────────────────────────

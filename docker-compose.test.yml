@@ -57,6 +57,9 @@ services:
       minio: { condition: service_healthy }
     environment:
       CONSOLE_MINIO_SERVER: http://minio:9000
+      #  Must match MinIO's, as in production: without it every console login
+      #  fails with "the region is wrong".
+      CONSOLE_MINIO_REGION: ${MINIO_REGION:-us-east-1}
       CONSOLE_SUBPATH: /minio/
     networks: [bidas]
 
