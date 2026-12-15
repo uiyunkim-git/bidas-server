@@ -573,6 +573,48 @@ def main() -> int:
             failures.append(f"잠근 계정 / {client.name}: {desc}")
     mgr.set_status(member, True)
 
+    print(f"\nMinIO 콘솔에서 사용자가 자기 비밀번호를 바꾼다 (BIDAS 패치)")
+    console = re.match(r"https?://[^/]+", MANAGE).group(0) + "/minio"
+
+    def console_change(name, pw, cur, new):
+        s = requests.Session()
+        r = s.post(f"{console}/api/v1/login", json={"accessKey": name, "secretKey": pw}, timeout=30)
+        if r.status_code != 204:
+            return None
+        return s.post(f"{console}/api/v1/account/change-password",
+                      json={"current_secret_key": cur, "new_secret_key": new}, timeout=30)
+
+    new_pw = "changed-in-console-4321"
+    bare = "perm-test-bare"
+    mgr.new_user(bare)
+    mgr.set_status(bare, True)
+    anon = requests.post(f"{console}/api/v1/account/change-password",
+                         json={"current_secret_key": PW, "new_secret_key": new_pw}, timeout=30)
+    wrong = console_change(member, PW, "wrong-password-000", new_pw)
+    nopol = console_change(bare, PW, PW, new_pw)
+    ok_r = console_change(member, PW, PW, new_pw)
+    time.sleep(0.4)
+    after = Mc(Who(member, new_pw))
+    results = [
+        ("로그인 안 하면 거절", anon.status_code == 401),
+        ("지금 비밀번호가 틀리면 거절", wrong is not None and wrong.status_code == 403
+         and "wrong" in wrong.text),
+        ("권한이 하나도 없는 계정은 MinIO가 막는다", nopol is not None and nopol.status_code == 403),
+        ("맞게 넣으면 바뀌고 새 세션을 준다", ok_r is not None and ok_r.status_code == 204
+         and "token" in ok_r.cookies),
+        ("새 비밀번호로 된다 — 본인 권한 유지", after.get(NEURO, SAMPLE)),
+        ("그룹에서 받은 권한도 유지", after.get(ARRAY, "STG/sample_001.fastq.gz")),
+        ("권한이 늘지 않는다", not after.get(NEURO, OTHER)),
+        ("예전 비밀번호는 더 이상 안 된다", not Mc(Who(member, PW)).get(NEURO, SAMPLE)),
+    ]
+    for desc, ok in results:
+        checks += 1
+        print(f"  {GREEN + '✓' + OFF if ok else RED + '✗' + OFF} {desc}")
+        if not ok:
+            failures.append(f"콘솔 비밀번호 변경: {desc}")
+    console_change(member, new_pw, new_pw, PW)   # back, for later sections
+    time.sleep(0.4)
+
     print(f"\n파일 관리 — 브라우저가 MinIO와 직접 주고받는다")
     BK, PX = NEURO, "qa-files/"
     origin = re.match(r"(https?://[^/]+)", MANAGE).group(1)

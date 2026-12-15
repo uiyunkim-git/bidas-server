@@ -98,21 +98,16 @@ be served.
 
 ### The admin GUI at `/admin/`
 
-MinIO stripped the admin screens out of its built-in console and then deleted
-`github.com/minio/console` outright, which left `/minio/` as an object browser
-and nothing else. [`georgmangold/console`](https://github.com/georgmangold/console)
-is the community fork that kept them, and it runs as its own container here.
-
 | Path | What it is |
 | --- | --- |
-| `/admin/` | **the access manager** — folder-level permissions, see below. Off unless `BIDAS_MANAGE=true` |
-| `/admin/` | users, groups, policies, access keys, settings, monitoring |
-| `/minio/` | MinIO's built-in console — object browser only |
+| `/admin/` | **the access manager** — users, groups, folder-level permissions, files, buckets. See below. Off unless `BIDAS_MANAGE=true` |
+| `/minio/` | MinIO's own console, built into the server — the one every user signs in to: object browser, plus **Change Password** (a BIDAS patch, see *Patched MinIO*) |
 
-Sign in with the same credentials either takes. `CONSOLE_SUBPATH` only rewrites
-the SPA's `<base href>` — the server still answers at its own root — so the
-proxy strips the prefix, exactly as it does for `/minio/`. Move it with
-`BIDAS_ADMIN_PATH` in `.env`.
+The standalone [`georgmangold/console`](https://github.com/georgmangold/console)
+container (the community fork that kept MinIO's admin screens) is still in the
+compose file but no proxy path leads to it any more.
+
+Move the access manager with `BIDAS_ADMIN_PATH` in `.env`.
 
 `BIDAS_ADMIN_ALLOW` restricts who may reach it — `143.248.0.0/16` by default,
 everything else refused with `403` before the login form is served, assets and
@@ -535,6 +530,52 @@ Serving it under `/minio/` needs the prefix **stripped** before it reaches
 `minio:9001` (the console emits `<base href="/minio/">` but still serves its
 assets from the root). That is safe for the console and would be fatal for the
 S3 API — see *One origin for the website and the S3 API*.
+
+### Patched MinIO
+
+MinIO took **Change Password** out of its built-in console together with the
+admin screens, though the server still lets any user change their own password
+(AddUser on one's own name, signed with one's own current password, is checked
+only for an explicit Deny). BIDAS puts it back, and that is the only change:
+
+- `minio/patches/console-0001-change-password.patch` — against
+  `github.com/minio/console` (the Go module compiled into the server): one
+  handler, `POST /api/v1/account/change-password`, signed with the user's own
+  credentials, so it cannot touch another account or change anyone's access;
+  a **Change Password** item in the menu and its dialog.
+- `minio/Dockerfile` — clones the pinned release (`MINIO_TAG`, checked against
+  `MINIO_COMMIT`), applies the patch to the console version that release's
+  `go.mod` names (`CONSOLE_VERSION`, also checked), builds the web app and the
+  server the way upstream does, and copies the one binary over
+  `/usr/bin/minio` in the **original release image** (`MINIO_BASE`, by digest).
+  `minio --version` reads `RELEASE.…Z.bidas.1`, so a patched server is never
+  mistaken for stock.
+- `github.com/minio/mds`, the console's UI kit, is gone from GitHub; the build
+  fetches the same pinned commit from the `georgmangold/mds` fork.
+
+**Rolling back.** The image production ran before the patch is kept as
+`bidas-minio:rollback`. To return to it: set `image: bidas-minio:rollback` on
+the `minio` service (drop `build:`) and `docker compose up -d minio`. The data
+directory is the same either way.
+
+**Upgrading MinIO.** The patch has to be carried forward by hand:
+
+1. Pick the release. Set `MINIO_TAG`, `MINIO_COMMIT` (`git rev-parse` of the
+   tag) and `MINIO_BASE` (that release's image digest) in `minio/Dockerfile`.
+2. Read the console version from that release's `go.mod`
+   (`github.com/minio/console …`) into `CONSOLE_VERSION`.
+3. `docker build -t bidas-minio:local minio`. If the patch no longer applies,
+   fetch that console version (`go mod download -json
+   github.com/minio/console@<version>`), make the same three edits — the
+   handler file, the route line in `api/configure_console.go`, the menu item in
+   `web-app/src/screens/Console/Menu/MenuWrapper.tsx` plus the dialog — and
+   regenerate the patch with `git diff`.
+4. Check `yarn.lock` still pins `mds` by commit, and that commit still exists
+   in the fork.
+5. Before touching production: `test/run-tests.sh` (it changes a password
+   through the console and checks the old one stops working), then tag the
+   image production is running as `bidas-minio:rollback`, and back up IAM and
+   config (`mc admin cluster iam export`, `mc admin config export`).
 
 ---
 

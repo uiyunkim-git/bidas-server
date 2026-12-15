@@ -3,7 +3,12 @@ name: ${COMPOSE_PROJECT_NAME:-bidas}
 services:
   # ── Object storage ────────────────────────────────────────────────
   minio:
-    image: ${MINIO_IMAGE:-minio/minio:latest}
+    #  Upstream MinIO with one patch: "Change Password" in its console for
+    #  every user. Pinned release, see minio/Dockerfile and the README's
+    #  "Patched MinIO". MINIO_IMAGE below is only for the helper containers.
+    build:
+      context: ./minio
+    image: bidas-minio:local
     container_name: bidas-minio
     restart: unless-stopped
     command: server /data --address ":9000" --console-address ":9001"
