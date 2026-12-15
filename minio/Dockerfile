@@ -41,7 +41,7 @@ RUN rm -rf build && yarn build
 
 FROM golang:1.24-alpine AS build
 ARG MINIO_TAG=RELEASE.2025-09-07T16-13-09Z
-ARG BIDAS_PATCH=bidas.1
+ARG BIDAS_PATCH=bidas.2
 RUN apk add --no-cache git
 COPY --from=src /minio /minio
 COPY --from=src /console /console

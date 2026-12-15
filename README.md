@@ -548,7 +548,7 @@ only for an explicit Deny). BIDAS puts it back, and that is the only change:
   `go.mod` names (`CONSOLE_VERSION`, also checked), builds the web app and the
   server the way upstream does, and copies the one binary over
   `/usr/bin/minio` in the **original release image** (`MINIO_BASE`, by digest).
-  `minio --version` reads `RELEASE.…Z.bidas.1`, so a patched server is never
+  `minio --version` reads `RELEASE.…Z.bidas.N`, so a patched server is never
   mistaken for stock.
 - `github.com/minio/mds`, the console's UI kit, is gone from GitHub; the build
   fetches the same pinned commit from the `georgmangold/mds` fork.
