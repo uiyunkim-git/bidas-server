@@ -16,9 +16,9 @@ ADMIN_PATH="/$(echo "$ADMIN_PATH" | sed 's#^/*##; s#/*$##')"
 # because HAProxy resolves a backend's address when it parses the config and
 # would refuse to start if the container were not there.
 MANAGE="${BIDAS_MANAGE:-false}"
-# The access manager IS the admin GUI: it answers at ADMIN_PATH. The generic
-# MinIO console keeps its own fixed /minio/ and nothing else, which is also
-# what its CONSOLE_SUBPATH is set to -- one console mount, one base href, so
+# The access manager IS the admin GUI: it answers at ADMIN_PATH. MinIO's
+# own console keeps its fixed /minio/ and nothing else, which is also what
+# MINIO_BROWSER_REDIRECT_URL says -- one console mount, one base href, so
 # its own internal links resolve. With the manager off, ADMIN_PATH redirects
 # there rather than proxying a second, differently-based copy of it.
 MANAGE_PATH="$ADMIN_PATH"
@@ -188,20 +188,19 @@ backend s3
     server minio minio:9000 maxconn 2048
 
 backend console
+    # MinIO's own console -- the one every user signs in to, built into the
+    # MinIO server on :9001. (For a while this pointed at the standalone
+    # admin console instead, on the mistaken belief that MinIO had stopped
+    # shipping its own; it had only stripped the admin screens from it.)
+    #
     # Stripped here rather than in the frontend: ACLs are evaluated where they
     # are used, so rewriting the path before use_backend would make the very
-    # ACL that selects this backend stop matching.
-    #
-    # The console is a plain web app, so dropping the prefix is safe - unlike
-    # the S3 API, whose path is signed. CONSOLE_SUBPATH makes it emit
-    # <base href="/minio/"> so its own links and assets come back here.
-    #
-    # This is the standalone console container, not MinIO's embedded one on
-    # :9001, which recent releases no longer ship. There is exactly one mount
-    # of it now: a second one at another prefix served the same <base href>
-    # and so could only ever half-work.
+    # ACL that selects this backend stop matching. The console is a plain web
+    # app, so dropping the prefix is safe - unlike the S3 API, whose path is
+    # signed. MINIO_BROWSER_REDIRECT_URL makes it emit <base href="/minio/">
+    # so its assets come back through this route.
     http-request set-path %[path,regsub(^/minio/?,/)]
-    server console console:9090 maxconn 512
+    server console minio:9001 maxconn 512
 
 backend static
     server web static:8080 maxconn 512
