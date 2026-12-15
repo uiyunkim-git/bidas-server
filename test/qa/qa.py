@@ -314,60 +314,6 @@ def main() -> int:
             bad("업로드 영역이 보이지 않는다", "")
         page.keyboard.press("Escape")
 
-        # ── the self-service password page, outside the admin chrome ─────
-        head("내 비밀번호 바꾸기 — 관리자가 아닌 사람의 쪽")
-        pw_url = f"{BASE}/password"
-        page.goto(f"{BASE}/login", wait_until="networkidle")
-        anon = browser.new_context(viewport={"width": 1280, "height": 900})
-        ap = anon.new_page()
-        ap.goto(f"{BASE}/login", wait_until="networkidle")
-        link = ap.locator("a[href$='/password']")
-        if link.count() == 1:
-            link.click()
-            ap.wait_for_load_state("networkidle")
-            ok("로그인 화면에서 한 번에 간다") if ap.url.endswith("/password") else \
-                bad("로그인 화면의 링크", ap.url)
-        else:
-            bad("로그인 화면에 비밀번호 바꾸기 링크가 없다", str(link.count()))
-        labels = ap.eval_on_selector_all(
-            "form input", "els => els.map(e => e.closest('label') ? 1 : 0)")
-        ok("칸 네 개 모두 이름이 붙어 있다") if labels == [1, 1, 1, 1] else \
-            bad("이름 없는 칸", str(labels))
-        auto = ap.eval_on_selector_all(
-            "form input", "els => els.map(e => e.autocomplete)")
-        if auto == ["username", "current-password", "new-password", "new-password"]:
-            ok("비밀번호 관리자가 알아보게 autocomplete가 맞다")
-        else:
-            bad("autocomplete", str(auto))
-        ap.fill("input[name=user]", "kim-researcher")
-        ap.fill("input[name=current_password]", "definitely-wrong-1")
-        ap.fill("input[name=new_password]", "another-password-1")
-        ap.fill("input[name=new_password2]", "another-password-1")
-        ap.click("button[type=submit]")
-        ap.wait_for_load_state("networkidle")
-        err = ap.locator(".flash.bad[role=alert]")
-        kept = ap.input_value("input[name=user]")
-        if err.count() == 1 and kept == "kim-researcher":
-            ok("틀리면 알려 주고, 이름은 다시 치지 않아도 된다", err.inner_text().strip()[:40])
-        else:
-            bad("틀렸을 때", f"alert {err.count()} · 이름 {kept!r}")
-        spills = []
-        widths_pw = [1920, 1280, 620, 390]
-        for w in widths_pw:
-            ap.set_viewport_size({"width": w, "height": 900})
-            ap.goto(pw_url, wait_until="networkidle")
-            over = ap.evaluate("() => document.documentElement.scrollWidth - window.innerWidth")
-            if over > 1:
-                spills.append(f"{w}px +{over}")
-        ok(f"가로 넘침 없음 ({', '.join(map(str, widths_pw))})") if not spills else \
-            bad("가로 넘침", "; ".join(spills))
-        low = [c for c in ap.evaluate(CONTRAST_JS, ".login-foot, .field span, .btn, .flash, "
-                                      ".brand .name, .pw-rule, .pw-next, .pw-notes li")
-               if c["ratio"] < c["need"]]
-        ok("글자 대비 — WCAG AA") if not low else bad("글자 대비", "; ".join(
-            f"{c['text']!r} {c['ratio']}:1" for c in low[:3]))
-        anon.close()
-
         # ── 6. every page: overflow, names, ids, contrast ────────────────
         pages = {
             "사람 목록": f"{BASE}/people",

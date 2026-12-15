@@ -104,26 +104,6 @@ file. Behind the proxy it inherits the same network restriction as `/admin/`
 Access keys are issued with `targetUser` set, so a key carries the researcher's
 own folder grants — not the rights of whoever pressed the button.
 
-## A person's own password
-
-`/admin/password` needs no sign-in. Someone types their account name, current
-password and a new one; the app calls MinIO's AddUser **signed with that
-person's own current password** — what `mc admin user add <self-alias> <self>
-<new>` does. MinIO allows that without any admin permission, so the page holds
-no keys of its own, cannot touch anybody else, and leaves policies and groups
-as they were. It sits under `/admin/` only because that is what the proxy
-routes here, and so has the same KAIST-only network rule as the console.
-
-Why not the console's own "Change Password"? It does the same call, but greys
-the button out for anyone without `admin:CreateUser` — every ordinary user.
-
-What MinIO refuses, and what the page then says:
-- an access key issued under a user (not the account itself);
-- an account with no policy attached at all (refused everything, this too);
-- five wrong current passwords for one name in 15 minutes close the page to
-  that name for the rest of the window (counted per name: behind two proxies
-  the address is the proxy's). The S3 API is not affected.
-
 ## The file explorer
 
 `/files` lists every bucket; `/files/{bucket}?prefix=` is one delimited level

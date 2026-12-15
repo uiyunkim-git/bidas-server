@@ -51,44 +51,6 @@ def _unwrap(exc: Exception) -> str:
     return m.group(1) if m else text
 
 
-def change_own_password(endpoint: str, secure: bool, user: str, current: str, new: str) -> None:
-    """Let a person change their own password, signed with their own keys.
-
-    MinIO allows exactly this without any admin permission: AddUser on the
-    caller's own name is checked for an explicit Deny only (what `mc admin
-    user add <alias> <self> <new>` does). Nothing here uses the operator's
-    keys, so this can neither touch anyone else nor raise anyone's access --
-    the person's policies and groups stay as they are.
-
-    The MinIO console has the same call behind its Access Keys page, but it
-    greys the button out for anyone without admin:CreateUser, which is every
-    ordinary user.
-    """
-    admin = MinioAdmin(endpoint=endpoint, credentials=StaticProvider(user, current), secure=secure)
-    try:
-        admin.user_add(user, new)
-    except (MinioAdminException, S3Error) as exc:
-        text = str(exc)
-        if any(c in text for c in ("SignatureDoesNotMatch", "InvalidAccessKeyId", "XMinioAdminNoSuchUser")):
-            raise StoreError("계정 이름이나 지금 비밀번호가 맞지 않습니다.") from exc
-        if "not allowed" in text:
-            #  A key issued under a user signs fine but is not the user, so
-            #  MinIO refuses to let it change its parent's password.
-            raise StoreError(
-                "발급받은 접근 키로는 바꿀 수 없습니다. 접근 키가 아니라 "
-                "계정 이름(처음 받은 아이디)을 넣어 주세요."
-            ) from exc
-        if "AccessDenied" in text or "Access Denied" in text:
-            #  MinIO lets a user change their own password unless a policy
-            #  forbids it -- but an account with no policy at all is refused
-            #  everything, this included.
-            raise StoreError(
-                "이 계정에는 아직 받은 권한이 하나도 없어서 비밀번호를 바꿀 수 없습니다. "
-                "관리자에게 바꿔 달라고 하세요."
-            ) from exc
-        raise StoreError(_unwrap(exc)) from exc
-
-
 @dataclass
 class Subject:
     """A user or a group, with the policies MinIO has attached to it."""
