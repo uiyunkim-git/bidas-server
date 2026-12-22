@@ -97,6 +97,8 @@ services:
       # stack's own containers sit in so the test harness can reach the app.
       # test/check-network-allow.sh proves the rule with its own strict proxy.
       BIDAS_ADMIN_ALLOW: ${BIDAS_ADMIN_ALLOW:-143.248.30.0/24 143.248.31.0/24 143.248.74.0/24 100.64.0.0/10 127.0.0.0/8 172.16.0.0/12}
+      # Individual administrators, on top of BIDAS_ADMIN_ALLOW.
+      BIDAS_ADMIN_IPS: ${BIDAS_ADMIN_IPS:-}
       BIDAS_MANAGE: "true"
       BIDAS_ADMIN_PATH: ${BIDAS_ADMIN_PATH:-/admin}
     ports:

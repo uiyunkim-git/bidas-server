@@ -115,6 +115,12 @@ subnets `143.248.30.0/24`, `143.248.31.0/24` and `143.248.74.0/24`, the tailnet 
 request of KAIST's security team (2026-12). Everything else gets `403` before
 the login form is served, assets and API included.
 
+To let one more administrator in, add their address to `BIDAS_ADMIN_IPS` in
+`.env` (space-separated IPs or CIDRs) and run `scripts/reload-proxy.sh`. It
+renders the new config, shows the diff, checks it and reloads HAProxy
+gracefully, without dropping a connection. A malformed entry stops it before
+anything changes.
+
 The client is the rightmost `X-Forwarded-For` entry when the request arrives
 from a trusted hop (`BIDAS_TRUSTED_HOPS`, default loopback and Docker: the edge
 proxy reaches us over `proxynet` and appends the address it saw), and the
