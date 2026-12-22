@@ -152,7 +152,7 @@ services:
       BIDAS_LIMIT_RATE: ${BIDAS_LIMIT_RATE:-}
       BIDAS_LIMIT_UPLOAD_RATE: ${BIDAS_LIMIT_UPLOAD_RATE:-}
       BIDAS_ADMIN_PATH: ${BIDAS_ADMIN_PATH:-/admin/}
-      BIDAS_ADMIN_ALLOW: ${BIDAS_ADMIN_ALLOW:-143.248.74.0/24 100.64.0.0/10 127.0.0.0/8 172.16.0.0/12}
+      BIDAS_ADMIN_ALLOW: ${BIDAS_ADMIN_ALLOW:-143.248.30.0/24 143.248.31.0/24 143.248.74.0/24 100.64.0.0/10 127.0.0.0/8 172.16.0.0/12}
       # The access manager IS the admin GUI: it answers at BIDAS_ADMIN_PATH
       # and inherits BIDAS_ADMIN_ALLOW. Off, and that path redirects to the
       # MinIO console at /minio/.

@@ -1,7 +1,7 @@
 #!/bin/sh
 # The access manager is only as private as the proxy rule in front of it.
-# Starts a second proxy with the shipped default BIDAS_ADMIN_ALLOW (lab
-# subnet, tailnet, loopback and Docker only) and checks that /admin/ is
+# Starts a second proxy with the shipped default BIDAS_ADMIN_ALLOW (building
+# subnets, tailnet, loopback and Docker only) and checks that /admin/ is
 # refused from everywhere else - campus included, assets and API included,
 # disguised paths included, and before the login form is ever served.
 set -eu
@@ -39,15 +39,17 @@ probe() {   # probe <label> <path> <xff> <expected status, or !status for "anyth
 
 MP="${BIDAS_ADMIN_PATH:-/admin}"
 OUT=203.0.113.9      # the internet
-CAMPUS=143.248.31.96 # KAIST, but not the lab subnet
-echo "관리자 대역 밖에서는 $MP/ 에 닿을 수 없다  (기본값: 연구실·tailnet·내부만)"
+CAMPUS=143.248.1.1   # KAIST, but outside the allowed building subnets
+echo "관리자 대역 밖에서는 $MP/ 에 닿을 수 없다  (기본값: 건물 대역 3개·tailnet·내부만)"
 probe "로그인 화면 (외부)"     "$MP/login"          "$OUT"    403
 probe "정적 파일 (외부)"       "$MP/static/app.css" "$OUT"    403
 probe "사람 목록 (외부)"       "$MP/people"         "$OUT"    403
 probe "폴더 목록 API (외부)"   "$MP/tree/user/x"    "$OUT"    403
 probe "교내 비관리 IP"         "$MP/login"          "$CAMPUS" 403
 probe "교내 비관리 IP, 끝 /"   "$MP/"               "$CAMPUS" 403
-probe "연구실 대역"            "$MP/login"          "143.248.74.61" 200
+probe "연구실 대역 (74)"       "$MP/login"          "143.248.74.61" 200
+probe "건물 대역 (31, heart3)" "$MP/login"          "143.248.31.96" 200
+probe "건물 대역 (30)"         "$MP/login"          "143.248.30.10" 200
 probe "tailnet"                "$MP/login"          "100.101.102.103" 200
 echo "돌려 쓴 경로도 막힌다  (교내 비관리 IP)"
 for p in "/$MP/login" "/.$MP/login" "$(echo "$MP" | tr a-z A-Z)/login" \

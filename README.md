@@ -109,8 +109,8 @@ compose file but no proxy path leads to it any more.
 
 Move the access manager with `BIDAS_ADMIN_PATH` in `.env`.
 
-`BIDAS_ADMIN_ALLOW` restricts who may reach it. The default is the lab subnet
-`143.248.74.0/24`, the tailnet `100.64.0.0/10`, loopback and Docker
+`BIDAS_ADMIN_ALLOW` restricts who may reach it. The default is the three building
+subnets `143.248.30.0/24`, `143.248.31.0/24` and `143.248.74.0/24`, the tailnet `100.64.0.0/10`, loopback and Docker
 (`127.0.0.0/8 172.16.0.0/12`). The rest of campus is refused too, at the
 request of KAIST's security team (2026-12). Everything else gets `403` before
 the login form is served, assets and API included.

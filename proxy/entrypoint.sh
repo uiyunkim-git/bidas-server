@@ -39,7 +39,7 @@ MANAGE_PATH="$ADMIN_PATH"
 # keeps the real client address, so campus machines going straight to the NAS
 # still get in; a request originating on the NAS itself arrives from the
 # Docker gateway, which is not in the list, and is refused.
-ADMIN_ALLOW="${BIDAS_ADMIN_ALLOW:-143.248.74.0/24 100.64.0.0/10 127.0.0.0/8 172.16.0.0/12}"
+ADMIN_ALLOW="${BIDAS_ADMIN_ALLOW:-143.248.30.0/24 143.248.31.0/24 143.248.74.0/24 100.64.0.0/10 127.0.0.0/8 172.16.0.0/12}"
 
 # Hops whose X-Forwarded-For is believed: loopback and the Docker networks the
 # edge proxy reaches us over. A client anywhere else that sends its own
