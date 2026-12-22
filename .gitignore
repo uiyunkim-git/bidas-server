@@ -43,3 +43,6 @@ Thumbs.db
 .idea/
 .vscode/
 @eaDir/
+
+# Config and .env copies made before changes (scripts/reload-proxy.sh etc.)
+backups/
