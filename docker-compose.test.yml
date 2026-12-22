@@ -96,7 +96,7 @@ services:
       # Same restriction as production by default, plus the private range this
       # stack's own containers sit in so the test harness can reach the app.
       # test/check-network-allow.sh proves the rule with its own strict proxy.
-      BIDAS_ADMIN_ALLOW: ${BIDAS_ADMIN_ALLOW:-143.248.0.0/16 172.16.0.0/12}
+      BIDAS_ADMIN_ALLOW: ${BIDAS_ADMIN_ALLOW:-143.248.74.0/24 100.64.0.0/10 127.0.0.0/8 172.16.0.0/12}
       BIDAS_MANAGE: "true"
       BIDAS_ADMIN_PATH: ${BIDAS_ADMIN_PATH:-/admin}
     ports:

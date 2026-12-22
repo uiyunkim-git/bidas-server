@@ -16,8 +16,8 @@ BIDAS_S3_PORT=14551
 BIDAS_ADMIN_PATH=/admin-test
 S3_PUBLIC_ENDPOINT=http://localhost:14551
 ADMIN_SITE_NAME="BIDAS (테스트)"
-# KAIST, plus the test network itself so the harness can reach the app.
-BIDAS_ADMIN_ALLOW="143.248.0.0/16 172.16.0.0/12"
+# The lab, the tailnet, plus loopback and Docker so the harness can reach the app.
+BIDAS_ADMIN_ALLOW="143.248.74.0/24 100.64.0.0/10 127.0.0.0/8 172.16.0.0/12"
 # Where this checkout is as the Docker daemon sees it. Same as the repo when
 # the daemon is local; different when it is not (see docker-compose.test.yml).
 BIDAS_HOST_ROOT=${BIDAS_HOST_ROOT:-$(cd .. && pwd)}

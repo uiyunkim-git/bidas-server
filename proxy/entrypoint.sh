@@ -39,7 +39,16 @@ MANAGE_PATH="$ADMIN_PATH"
 # keeps the real client address, so campus machines going straight to the NAS
 # still get in; a request originating on the NAS itself arrives from the
 # Docker gateway, which is not in the list, and is refused.
-ADMIN_ALLOW="${BIDAS_ADMIN_ALLOW:-143.248.0.0/16}"
+ADMIN_ALLOW="${BIDAS_ADMIN_ALLOW:-143.248.74.0/24 100.64.0.0/10 127.0.0.0/8 172.16.0.0/12}"
+
+# Hops whose X-Forwarded-For is believed: loopback and the Docker networks the
+# edge proxy reaches us over. A client anywhere else that sends its own
+# X-Forwarded-For is judged on src, so the header cannot be used to claim an
+# allowed address.
+TRUSTED_HOPS="${BIDAS_TRUSTED_HOPS:-127.0.0.0/8 172.16.0.0/12}"
+
+# The admin path's last segment, lower-cased, for the bypass-proof match below.
+ADMIN_SEG=$(echo "${ADMIN_PATH##*/}" | tr 'A-Z' 'a-z' | sed 's/[^a-z0-9_-]//g')
 
 # "a b c" -> "a|b|c"
 BUCKET_RE=$(echo "$PUBLIC_BUCKETS" | tr -s ' \t\n' '\n' | sed '/^$/d' | sed 's/\./\\./g' | paste -sd '|' -)
@@ -127,9 +136,22 @@ frontend front
     # which every user (on campus or not) signs in to. a3c45ec restricted it
     # while it briefly served the admin console; that was undone.
     acl admin_has_xff req.hdr(X-Forwarded-For) -m found
+    acl from_trusted_hop src ${TRUSTED_HOPS}
 MANAGE_ACL_PLACEHOLDER
-    acl admin_xff_ok  req.hdr_ip(X-Forwarded-For,-1) ${ADMIN_ALLOW}
-    acl admin_src_ok  src ${ADMIN_ALLOW}
+    # The client: the rightmost X-Forwarded-For when the request came through
+    # a trusted hop (the edge proxy appends its own), src otherwise.
+    http-request set-var(txn.client) src
+    http-request set-var(txn.client) req.hdr_ip(X-Forwarded-For,-1) if from_trusted_hop admin_has_xff
+    acl admin_ok var(txn.client) -m ip ${ADMIN_ALLOW}
+    # The admin restriction is judged on a normalised path - %-decoded twice,
+    # lower-cased - and on any segment named like the admin path, so
+    # /ADMIN/, /%61dmin/, //admin, /./admin, /x/../admin and /admin;x are all
+    # caught, not only the literal prefix that routes to the manager.
+    http-request set-var(txn.npath) path,url_dec,url_dec,lower
+    # (No backslashes: HAProxy's own parser would eat them, and neither the
+    #  manager nor the web server treats "\\" as a path separator.)
+    acl admin_any var(txn.npath) -m reg (^|[/;])${ADMIN_SEG}[.[:space:]]*([/;]|\$)
+    acl path_dotdot var(txn.npath) -m reg (^|/)[.][.](/|\$)
     capture request header X-Forwarded-For len 60
 EOF
 
@@ -152,8 +174,14 @@ cat >> "$CFG" <<'EOF'
     # serve. no-warn records that this was checked, not overlooked.
     # (normalize-uri would be the general cure, but it is still an
     #  experimental directive and this proxy also carries the S3 API.)
-    http-request deny deny_status 403 no-warn if admin_area admin_has_xff !admin_xff_ok
-    http-request deny deny_status 403 no-warn if admin_area !admin_has_xff !admin_src_ok
+    #
+    # Signed S3 requests are left alone (they go to MinIO, never the manager,
+    # and an object key may well contain an "admin" folder), and so is the
+    # MinIO console, whose own API has /minio/api/v1/admin/... routes - unless
+    # the path climbs out of /minio/ with "..".
+    http-request deny deny_status 403 no-warn if admin_area !admin_ok
+    http-request deny deny_status 403 if admin_any !admin_ok !is_s3_hdr !is_s3_qry !is_console_sub
+    http-request deny deny_status 403 if admin_any !admin_ok !is_s3_hdr !is_s3_qry path_dotdot
 
     http-request redirect location /minio/ code 301 if is_console
     http-request redirect location ADMIN_PATH_PLACEHOLDER/ code 301 if is_admin

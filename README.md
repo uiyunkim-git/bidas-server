@@ -109,23 +109,24 @@ compose file but no proxy path leads to it any more.
 
 Move the access manager with `BIDAS_ADMIN_PATH` in `.env`.
 
-`BIDAS_ADMIN_ALLOW` restricts who may reach it — `143.248.0.0/16` by default,
-everything else refused with `403` before the login form is served, assets and
-API included.
+`BIDAS_ADMIN_ALLOW` restricts who may reach it. The default is the lab subnet
+`143.248.74.0/24`, the tailnet `100.64.0.0/10`, loopback and Docker
+(`127.0.0.0/8 172.16.0.0/12`). The rest of campus is refused too, at the
+request of KAIST's security team (2026-12). Everything else gets `403` before
+the login form is served, assets and API included.
 
-The check reads `X-Forwarded-For` rather than the connecting address. Behind a
-reverse proxy every request arrives from that proxy, so matching on the
-connecting address would admit the whole internet. That is only sound where the
-upstream proxy *replaces* the header instead of appending to whatever the
-client sent; this one does — a request sent with `X-Forwarded-For: 1.2.3.4`
-arrives here as the real client address. **Check that before trusting this on
-another deployment**, because if the header passes through untouched the rule
-is decoration. The rightmost element is the one read, which stays correct if
-that proxy ever switches to appending.
+The client is the rightmost `X-Forwarded-For` entry when the request arrives
+from a trusted hop (`BIDAS_TRUSTED_HOPS`, default loopback and Docker: the edge
+proxy reaches us over `proxynet` and appends the address it saw), and the
+connecting address otherwise. A client elsewhere cannot claim an allowed
+address by sending the header itself.
 
-A request carrying no such header never came through the proxy and is judged on
-the connecting address instead, so a campus machine going straight to the NAS
-port still gets in.
+The path is judged after `%`-decoding twice and lower-casing, and any path
+segment named like the admin path counts. So `/ADMIN/`, `/%61dmin/`, `//admin`,
+`/./admin`, `/x/../admin` and `/admin;x` are refused like `/admin/` itself.
+Signed S3 requests and `/minio/` (which has its own `api/v1/admin/...` routes)
+are exempt, since neither can reach the manager. A `/minio/..` path is not
+exempt. `test/check-network-allow.sh` probes all of these.
 
 > Restricting by network is not authentication. It keeps scanners and the open
 > internet off the login form; it does nothing about anyone already inside
