@@ -165,7 +165,6 @@ ensure_user() {
     echo '  ]'
     echo '}'
 } > /tmp/bidas-readonly.json
-write_policy bidas-readonly /tmp/bidas-readonly.json
 
 # --- bidas-upload: the above plus write. Deliberately not admin ----------
 {
@@ -193,12 +192,18 @@ write_policy bidas-readonly /tmp/bidas-readonly.json
     echo '  ]'
     echo '}'
 } > /tmp/bidas-upload.json
-write_policy bidas-upload /tmp/bidas-upload.json
+
+# Written only when an account is configured to use them. Folder access is
+# granted per person in the access manager now (/admin/), and these two were
+# removed on purpose on 2026-12-14; writing them on every start brought them
+# back after each reboot.
+[ -n "${BIDAS_READONLY_USER:-}" ] && write_policy bidas-readonly /tmp/bidas-readonly.json
+[ -n "${BIDAS_UPLOAD_USER:-}" ]   && write_policy bidas-upload   /tmp/bidas-upload.json
 
 if [ -n "${BIDAS_READONLY_USER:-}" ] && [ -n "${BIDAS_READONLY_PASSWORD:-}" ]; then
     ensure_user "$BIDAS_READONLY_USER" "$BIDAS_READONLY_PASSWORD" bidas-readonly
 else
-    log "no download account configured; policy 'bidas-readonly' is ready to attach"
+    log "no download account configured; policy 'bidas-readonly' not written"
 fi
 
 if [ -n "${BIDAS_UPLOAD_USER:-}" ] && [ -n "${BIDAS_UPLOAD_PASSWORD:-}" ]; then
@@ -259,7 +264,7 @@ log "----------------------------------------------"
 log " buckets : ${BUCKETS:-none yet}"
 log " public  : ${BIDAS_PUBLIC_BUCKETS:-none}"
 log " admin   : $MINIO_ROOT_USER"
-log " reader  : ${BIDAS_READONLY_USER:-none (policy bidas-readonly ready)}"
+log " reader  : ${BIDAS_READONLY_USER:-none}"
 log " uploader: ${BIDAS_UPLOAD_USER:-none (uploads use $MINIO_ROOT_USER)}"
 if [ "$FAILURES" -eq 0 ]; then
     log " BIDAS object storage is ready."
