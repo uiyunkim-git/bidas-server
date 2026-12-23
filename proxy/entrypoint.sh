@@ -88,6 +88,21 @@ global
     # Never buffer a request body to disk; stream it straight through.
     tune.bufsize 32768
 
+# Backend addresses come from Docker's DNS at run time, not only once at
+# start. After a host reboot the containers come up in no particular order,
+# and a recreated container (minio, manage) gets a new address; with this the
+# proxy follows both instead of needing a restart.
+resolvers docker
+    nameserver dns 127.0.0.11:53
+    resolve_retries 3
+    timeout resolve 1s
+    timeout retry   1s
+    hold valid   10s
+    hold other   10s
+    hold refused 10s
+    hold nx      10s
+    hold timeout 10s
+
 defaults
     mode http
     log global
@@ -97,6 +112,9 @@ defaults
     # NGS objects are large and slow; these are idle timeouts, so a transfer
     # that keeps moving never trips them.
     timeout connect 10s
+    # A backend that does not resolve yet starts in maintenance and comes in
+    # by itself once its container is up, instead of stopping the proxy.
+    default-server init-addr last,libc,none resolvers docker
     timeout client  1h
     timeout server  1h
     timeout tunnel  1h
@@ -254,6 +272,16 @@ EOF
 # it parses its config, so a route to a container that was never started would
 # stop the whole proxy - and with it the website and the S3 API. Check first
 # and say so loudly rather than refusing to boot.
+# At boot every container starts at once, so give the manager up to 90 s to
+# appear before deciding it is not there. (2026-12-23: after a host reboot the
+# proxy won this race, checked once, and served /admin/ as a redirect.)
+if [ "$MANAGE" = "true" ]; then
+    i=0
+    until getent hosts manage >/dev/null 2>&1 || [ $i -ge 45 ]; do
+        [ $i -eq 0 ] && echo "[bidas-proxy] waiting for the 'manage' container..."
+        i=$((i + 1)); sleep 2
+    done
+fi
 if [ "$MANAGE" = "true" ] && ! getent hosts manage >/dev/null 2>&1; then
     echo "[bidas-proxy] WARNING: BIDAS_MANAGE=true but the 'manage' container"
     echo "[bidas-proxy]          is not reachable - is COMPOSE_PROFILES=manage set?"
